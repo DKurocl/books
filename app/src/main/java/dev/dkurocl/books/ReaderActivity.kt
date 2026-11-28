@@ -85,7 +85,7 @@ class ReaderActivity : AppCompatActivity() {
                             select = { chapter ->
                                 val moved = reader.go(chapter.link)
                                 if (moved) controlsVisible = accessibility.isTouchExplorationEnabled
-                                else Toast.makeText(this, "Couldn’t open this chapter.", Toast.LENGTH_SHORT).show()
+                                else Toast.makeText(this@ReaderActivity, "Couldn’t open this chapter.", Toast.LENGTH_SHORT).show()
                                 moved
                             }
                         )
