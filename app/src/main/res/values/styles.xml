@@ -1,0 +1,4 @@
+<resources>
+    <style name="BooksTheme" parent="Theme.AppCompat.DayNight.NoActionBar" />
+    <item type="id" name="reader_container" />
+</resources>
