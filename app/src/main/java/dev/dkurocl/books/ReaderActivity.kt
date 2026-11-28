@@ -20,6 +20,7 @@ import org.readium.r2.navigator.epub.EpubNavigatorFragment
 import org.readium.r2.shared.publication.Locator
 import org.readium.r2.shared.publication.Publication
 
+@OptIn(org.readium.r2.shared.ExperimentalReadiumApi::class)
 class ReaderActivity : AppCompatActivity() {
     private var publication: Publication? = null
 
@@ -50,6 +51,7 @@ class ReaderActivity : AppCompatActivity() {
                     supportFragmentManager.beginTransaction().replace(container.id, fragment).commitNow()
                     fragment
                 }
+                reader.addInputListener(org.readium.r2.navigator.util.DirectionalNavigationAdapter(reader))
                 app.catalog.opened(id, System.currentTimeMillis())
                 reader.currentLocator.collect { app.catalog.savePosition(id, it.toJSON().toString()) }
             } catch (e: CancellationException) {
