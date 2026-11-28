@@ -1,6 +1,9 @@
 package dev.dkurocl.books
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -32,15 +35,21 @@ internal fun BookmarkSheet(
     val saved = marks?.any { it.locator == current.locator } == true
     FilledTonalButton(onClick = { save(current) }, enabled = marks != null && !saved,
         modifier = Modifier.padding(horizontal = 24.dp)) {
+        Icon(painterResource(R.drawable.reader_bookmark), null, Modifier.size(18.dp))
+        Spacer(Modifier.width(8.dp))
         Text(if (saved) "Position saved" else "Save current position")
     }
-    LazyColumn(contentPadding = PaddingValues(vertical = 12.dp)) {
+    LazyColumn(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)) {
         items(marks.orEmpty(), key = { it.locator }) { mark ->
-            Row(Modifier.fillMaxWidth().padding(end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(mark.label, Modifier.weight(1f).clickable { select(mark) }
-                    .heightIn(min = 48.dp).padding(horizontal = 24.dp, vertical = 14.dp))
-                IconButton(onClick = { remove(mark) }) {
-                    Icon(painterResource(R.drawable.reader_remove), "Remove bookmark: ${mark.label}")
+            Surface(onClick = { select(mark) }, shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(mark.label, Modifier.weight(1f).padding(vertical = 14.dp),
+                        style = MaterialTheme.typography.bodyLarge)
+                    IconButton(onClick = { remove(mark) }) {
+                        Icon(painterResource(R.drawable.reader_remove), "Remove bookmark: ${mark.label}")
+                    }
                 }
             }
         }
@@ -97,15 +106,23 @@ private fun SearchResults(term: String, find: (String) -> Flow<List<Locator>>, s
             running = false
         }
     }
-    LazyColumn(contentPadding = PaddingValues(top = 8.dp, bottom = 16.dp)) {
+    LazyColumn(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)) {
         items(hits) { hit ->
-            Column(Modifier.fillMaxWidth().clickable { select(hit) }.padding(horizontal = 24.dp, vertical = 12.dp)) {
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh).clickable { select(hit) }
+                .padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 hit.title?.let { Text(it, style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary) }
                 Text(buildAnnotatedString {
-                    append(hit.text.before.orEmpty())
-                    withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(hit.text.highlight ?: term) }
-                    append(hit.text.after.orEmpty())
+                    val before = hit.text.before.orEmpty()
+                    if (before.length > 60) append("…")
+                    append(before.takeLast(60))
+                    withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        background = MaterialTheme.colorScheme.primaryContainer)) { append(hit.text.highlight ?: term) }
+                    val after = hit.text.after.orEmpty()
+                    append(after.take(90))
+                    if (after.length > 90) append("…")
                 }, style = MaterialTheme.typography.bodyMedium)
             }
         }

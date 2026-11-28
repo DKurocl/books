@@ -1,6 +1,7 @@
 package dev.dkurocl.books
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import kotlinx.coroutines.flow.flowOf
@@ -19,6 +20,22 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ReaderPanelsTest {
     @get:Rule val ui = createComposeRule()
+
+    @Test
+    fun pageColorsAndTypographyKeepTheirSelectionsAcrossTabs() {
+        val style = mutableStateOf(ReadingAppearance())
+        ui.setContent {
+            BooksTheme { AppearanceSheet(style.value) { style.value = it } }
+        }
+        ui.onNodeWithText("Serif").performClick()
+        ui.onNodeWithText("Page", substring = false).performClick()
+        ui.onNodeWithText("Paper").performClick()
+        ui.onNodeWithText("Paper").assertIsSelected()
+        ui.onNodeWithText("Text", substring = false).performClick()
+        assertEquals(Typeface.Serif, style.value.font)
+        assertEquals(PageTheme.Paper, style.value.theme)
+        ui.onNodeWithText("Serif").assertIsSelected()
+    }
 
     @Test
     fun showsMoreMatchesAndOpensTheSelectedPassage() {

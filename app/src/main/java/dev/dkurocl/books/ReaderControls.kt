@@ -2,10 +2,20 @@ package dev.dkurocl.books
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.selected
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -38,6 +48,17 @@ internal fun chaptersOf(publication: Publication): List<Chapter> = buildList {
         }
     }
     appendLinks(publication.tableOfContents.ifEmpty { publication.readingOrder }, 0)
+}
+
+internal fun activeChapter(chapters: List<Chapter>, position: Locator): Int {
+    val resource = position.href.toString().substringBefore('#')
+    val candidates = chapters.indices.filter { chapters[it].link.href.toString().substringBefore('#') == resource }
+    if (candidates.size == 1) return candidates.first()
+    return candidates.firstOrNull { index ->
+        val href = chapters[index].link.href.toString()
+        href == position.href.toString() && '#' in href ||
+            href.substringAfter('#', "").let { it.isNotEmpty() && it in position.locations.fragments }
+    } ?: candidates.singleOrNull { chapters[it].title == position.title } ?: -1
 }
 
 private enum class Panel(val title: String, val icon: Int) {
@@ -96,17 +117,20 @@ internal fun ReaderControls(
     }
     BackHandler(enabled = visible && panel == null && !keepVisible, onBack = hide)
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        AnimatedVisibility(visible) {
+        AnimatedVisibility(visible, enter = fadeIn() + slideInVertically { it / 3 },
+            exit = fadeOut() + slideOutVertically { it / 3 }) {
             Surface(modifier = Modifier.padding(bottom = 12.dp), shape = CircleShape,
-                shadowElevation = 3.dp, color = MaterialTheme.colorScheme.secondaryContainer) {
-                Row(Modifier.padding(horizontal = 8.dp, vertical = 2.dp)) {
+                shadowElevation = 4.dp, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                Row(Modifier.padding(horizontal = 6.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Panel.entries.forEach { action ->
                         if (action == Panel.Appearance && publication.metadata.presentation.layout == EpubLayout.FIXED) return@forEach
-                        IconButton(onClick = { panel = action }) {
-                            if (action == Panel.Appearance) {
+                        if (action == Panel.Appearance) {
+                            FilledTonalIconButton(onClick = { panel = action }) {
                                 Text("Aa", Modifier.semantics { contentDescription = action.title },
                                     style = MaterialTheme.typography.titleMedium)
-                            } else Icon(painterResource(action.icon), action.title)
+                            }
+                        } else IconButton(onClick = { panel = action }) {
+                            Icon(painterResource(action.icon), action.title)
                         }
                     }
                 }
@@ -116,16 +140,28 @@ internal fun ReaderControls(
     val active = panel ?: return
     ModalBottomSheet(onDismissRequest = { panel = null },
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Text(active.title, Modifier.padding(start = 24.dp, bottom = 12.dp),
-            style = MaterialTheme.typography.headlineSmall)
+        Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 16.dp, bottom = 8.dp).heightIn(min = 48.dp),
+            horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text(active.title, style = MaterialTheme.typography.headlineMedium)
+            if (active == Panel.Appearance) TextButton(onClick = { changeAppearance(ReadingAppearance()) },
+                enabled = appearance != ReadingAppearance()) { Text("Reset") }
+        }
         when (active) {
-            Panel.Contents -> LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
-                items(chapters) { chapter ->
-                    Text(chapter.title,
-                        modifier = Modifier.fillMaxWidth().clickable { jump(select(chapter)) }
-                            .padding(start = (24 + chapter.level.coerceAtMost(4) * 14).dp,
-                                end = 24.dp, top = 14.dp, bottom = 14.dp),
-                        style = MaterialTheme.typography.bodyLarge)
+            Panel.Contents -> {
+                val position by reader.currentLocator.collectAsStateWithLifecycle()
+                val activeIndex = remember(position, chapters) { activeChapter(chapters, position) }
+                val listState = rememberLazyListState(initialFirstVisibleItemIndex = activeIndex.coerceAtLeast(0))
+                LazyColumn(state = listState, contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 16.dp)) {
+                    itemsIndexed(chapters) { index, chapter ->
+                        val current = index == activeIndex
+                        Text(chapter.title, Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                            .background(if (current) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
+                            .clickable { jump(select(chapter)) }.semantics { selected = current }
+                            .padding(start = (16 + chapter.level.coerceAtMost(4) * 14).dp,
+                                end = 16.dp, top = 14.dp, bottom = 14.dp),
+                            color = if (current) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
+                            style = if (current) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyLarge)
+                    }
                 }
             }
             Panel.Bookmarks -> {

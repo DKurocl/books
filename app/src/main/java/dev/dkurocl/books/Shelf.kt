@@ -5,7 +5,12 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.lazy.grid.*
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
+import kotlin.math.roundToInt
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
@@ -17,13 +22,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import org.json.JSONObject
@@ -40,8 +47,8 @@ internal fun Shelf(
     var searching by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
     var removalId by rememberSaveable { mutableStateOf<String?>(null) }
-    val browseState = rememberLazyListState()
-    val searchState = rememberLazyListState()
+    val browseState = rememberLazyGridState()
+    val searchState = rememberLazyGridState()
     val closeSearch = { searching = false; query = "" }
     BackHandler(enabled = searching, onBack = closeSearch)
 
@@ -59,11 +66,17 @@ internal fun Shelf(
         Column(Modifier.fillMaxSize().padding(insets).padding(horizontal = 20.dp)) {
             if (searching) {
                 val focus = remember { FocusRequester() }
-                OutlinedTextField(
+                TextField(
                     value = query, onValueChange = { query = it },
                     modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp).focusRequester(focus),
                     singleLine = true, shape = RoundedCornerShape(32.dp),
                     placeholder = { Text("Title or author") },
+                    colors = TextFieldDefaults.colors(
+                        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        focusedIndicatorColor = Color.Transparent,
+                        unfocusedIndicatorColor = Color.Transparent
+                    ),
                     leadingIcon = {
                         IconButton(onClick = closeSearch) { ShelfIcon(R.drawable.shelf_back, "Close search") }
                     },
@@ -91,7 +104,7 @@ internal fun Shelf(
                     horizontalAlignment = Alignment.CenterHorizontally) {
                     Icon(painterResource(R.drawable.book_mark), null, Modifier.size(96.dp),
                         tint = MaterialTheme.colorScheme.primary)
-                    Text("Your library is empty", style = MaterialTheme.typography.headlineSmall)
+                    Text("Add your first book", style = MaterialTheme.typography.headlineSmall)
                     Spacer(Modifier.height(16.dp))
                     Button(onClick = add, enabled = !importing) {
                         Text(if (importing) "Importing…" else "Add EPUB")
@@ -111,16 +124,19 @@ internal fun Shelf(
             if (searching && rows.isEmpty()) {
                 Text("No matching books", Modifier.padding(16.dp), style = MaterialTheme.typography.titleMedium)
             }
-            LazyColumn(
+            val largeType = LocalDensity.current.fontScale >= 1.45f
+            LazyVerticalGrid(
+                columns = if (searching || largeType) GridCells.Fixed(1) else GridCells.Adaptive(148.dp),
                 state = if (searching) searchState else browseState,
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                verticalArrangement = Arrangement.spacedBy(if (searching) 4.dp else 16.dp),
                 contentPadding = PaddingValues(bottom = if (searching) 16.dp else 96.dp)
             ) {
-                if (current != null) item(key = "current") {
-                    BookRow(current, true, cover, { read(current) }, { removalId = current.id })
+                if (current != null) item(key = "current", span = { GridItemSpan(maxLineSpan) }) {
+                    ContinueBook(current, cover, { read(current) }, { removalId = current.id })
                 }
                 items(rows, key = { it.id }) { book ->
-                    BookRow(book, false, cover, { read(book) }, { removalId = book.id })
+                    ShelfBook(book, searching || largeType, cover, { read(book) }, { removalId = book.id })
                 }
             }
         }
@@ -140,41 +156,40 @@ internal fun Shelf(
 }
 
 @Composable
-private fun BookRow(book: Book, featured: Boolean, cover: suspend (String) -> Bitmap?, read: () -> Unit, remove: () -> Unit) {
+private fun ContinueBook(book: Book, load: suspend (String) -> Bitmap?, read: () -> Unit, remove: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    val progress = remember(book.locator) {
-        book.locator?.let { runCatching { JSONObject(it).getJSONObject("locations").getDouble("totalProgression") }.getOrNull() }
-    }
-    Surface(
-        onClick = read,
-        modifier = Modifier.fillMaxWidth().padding(bottom = if (featured) 12.dp else 0.dp),
-        shape = RoundedCornerShape(if (featured) 28.dp else 16.dp),
-        color = if (featured) colors.secondaryContainer else colors.surfaceContainerLow
-    ) {
-        Row(
-            Modifier.padding(start = if (featured) 16.dp else 12.dp, end = 4.dp, top = 12.dp, bottom = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            key(book.id) { BookCover(book, if (featured) 86.dp else 46.dp, cover) }
-            Column(Modifier.weight(1f).padding(start = 16.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                if (featured) Text("Continue reading", style = MaterialTheme.typography.labelMedium)
-                Text(book.title, maxLines = if (featured) 3 else 2, overflow = TextOverflow.Ellipsis,
-                    style = if (featured) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.titleMedium)
-                if (book.author.isNotBlank()) Text(book.author, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.bodyMedium)
-                if (featured && progress != null && progress.isFinite()) {
-                    Spacer(Modifier.height(4.dp))
-                    LinearProgressIndicator(progress = { progress.toFloat().coerceIn(0f, 1f) },
-                        modifier = Modifier.fillMaxWidth())
+    val locator = remember(book.locator) { book.locator?.let { runCatching { JSONObject(it) }.getOrNull() } }
+    val fraction = locator?.optJSONObject("locations")?.optDouble("totalProgression")
+        ?.takeIf { it.isFinite() }?.toFloat()?.coerceIn(0f, 1f)
+    val chapter = locator?.optString("title")?.takeIf { it.isNotBlank() && it != book.title }
+    Surface(onClick = read, shape = RoundedCornerShape(28.dp), color = colors.secondaryContainer) {
+        Column(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 18.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("Continue reading", style = MaterialTheme.typography.labelLarge)
+                BookMenu(book, remove)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                key(book.id) { BookCover(book, Modifier.width(92.dp).aspectRatio(0.72f), load) }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(book.title, style = MaterialTheme.typography.headlineSmall, fontFamily = FontFamily.Serif,
+                        fontWeight = FontWeight.Medium, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                    if (book.author.isNotBlank()) Text(book.author, style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }
-            var expanded by remember { mutableStateOf(false) }
-            Box {
-                IconButton(onClick = { expanded = true }) {
-                    ShelfIcon(R.drawable.shelf_more, "Options for ${book.title}")
-                }
-                DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                    DropdownMenuItem(text = { Text("Remove from library") }, onClick = { expanded = false; remove() })
+            if (fraction != null || chapter != null) {
+                Spacer(Modifier.height(16.dp))
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (chapter != null) Text(chapter, Modifier.weight(1f), maxLines = 1,
+                        overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium)
+                    if (fraction != null) {
+                        LinearProgressIndicator(progress = { fraction },
+                            modifier = if (chapter == null) Modifier.weight(1f) else Modifier.width(48.dp),
+                            color = colors.onSecondaryContainer,
+                            trackColor = colors.onSecondaryContainer.copy(alpha = 0.15f))
+                        Text("${(fraction * 100).roundToInt()}%", style = MaterialTheme.typography.labelLarge)
+                    }
                 }
             }
         }
@@ -182,24 +197,78 @@ private fun BookRow(book: Book, featured: Boolean, cover: suspend (String) -> Bi
 }
 
 @Composable
-private fun BookCover(book: Book, width: Dp, load: suspend (String) -> Bitmap?) {
+private fun ShelfBook(book: Book, compact: Boolean, cover: suspend (String) -> Bitmap?, read: () -> Unit, remove: () -> Unit) {
+    Surface(onClick = read, shape = RoundedCornerShape(14.dp),
+        color = if (compact) MaterialTheme.colorScheme.surfaceContainerLow else Color.Transparent) {
+        if (compact) {
+            Row(Modifier.padding(start = 12.dp, top = 8.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                BookCover(book, Modifier.width(46.dp).aspectRatio(0.72f), cover)
+                BookCaption(book, Modifier.weight(1f).padding(start = 14.dp))
+                BookMenu(book, remove)
+            }
+        } else {
+            Column {
+                BookCover(book, Modifier.fillMaxWidth().aspectRatio(.84f), cover)
+                Row(Modifier.padding(top = 6.dp, start = 3.dp), verticalAlignment = Alignment.Top) {
+                    BookCaption(book, Modifier.weight(1f).padding(top = 4.dp))
+                    BookMenu(book, remove)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BookCaption(book: Book, modifier: Modifier) {
+    Column(modifier) {
+        Text(book.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        if (book.author.isNotBlank()) Text(book.author, style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+private fun BookMenu(book: Book, remove: () -> Unit) {
+    var expanded by remember(book.id) { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { expanded = true }) { ShelfIcon(R.drawable.shelf_more, "Options for ${book.title}") }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            DropdownMenuItem(text = { Text("Remove from library") }, onClick = { expanded = false; remove() })
+        }
+    }
+}
+
+@Composable
+private fun BookCover(book: Book, modifier: Modifier, load: suspend (String) -> Bitmap?) {
     val image by produceState<Bitmap?>(null, book.id) {
         value = try { load(book.id) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
     }
     val colors = MaterialTheme.colorScheme
-    val (paper, ink) = when (Math.floorMod(book.id.hashCode(), 3)) {
+    val (paper, ink) = when (Math.floorMod(book.id.hashCode(), 4)) {
         0 -> colors.tertiaryContainer to colors.onTertiaryContainer
         1 -> colors.primaryContainer to colors.onPrimaryContainer
-        else -> colors.surfaceContainerHighest to colors.onSurfaceVariant
+        2 -> colors.inverseSurface to colors.inverseOnSurface
+        else -> colors.secondary to colors.onSecondary
     }
-    Box(Modifier.width(width).aspectRatio(0.7f).clip(RoundedCornerShape(3.dp, 8.dp, 8.dp, 3.dp))
-        .background(paper), contentAlignment = Alignment.Center) {
+    Box(modifier.clip(RoundedCornerShape(4.dp, 12.dp, 12.dp, 4.dp))
+        .background(if (image == null) paper else colors.surfaceContainer), contentAlignment = Alignment.Center) {
         val bitmap = image
         if (bitmap != null) {
             Image(bitmap.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
         } else {
-            Text(book.title.take(1).uppercase(), color = ink, fontFamily = FontFamily.Serif,
-                style = MaterialTheme.typography.headlineMedium, modifier = Modifier.clearAndSetSemantics { })
+            Canvas(Modifier.fillMaxSize()) {
+                val w = size.width
+                val h = size.height
+                drawRect(ink.copy(alpha = .09f), size = Size(w * .075f, h))
+                drawLine(ink.copy(alpha = .22f), Offset(w * .082f, 0f), Offset(w * .082f, h))
+                val center = Offset(w * .55f, h * 1.2f)
+                for (radius in listOf(.45f, .57f, .69f)) {
+                    drawCircle(ink.copy(alpha = .21f), w * radius, center, style = Stroke(width = w * .009f))
+                }
+            }
+            Text(book.title.trim().take(1).uppercase(), color = ink, fontFamily = FontFamily.Serif,
+                style = MaterialTheme.typography.displaySmall, modifier = Modifier.clearAndSetSemantics { })
         }
     }
 }

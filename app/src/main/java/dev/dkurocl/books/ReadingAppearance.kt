@@ -6,9 +6,22 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontFamily as ComposeFont
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -81,40 +94,81 @@ internal suspend fun Context.writeAppearance(value: ReadingAppearance) {
     }
 }
 
+@OptIn(ExperimentalReadiumApi::class)
 @Composable
 internal fun AppearanceSheet(value: ReadingAppearance, change: (ReadingAppearance) -> Unit) {
-    Column(Modifier.fillMaxWidth().heightIn(max = 380.dp).verticalScroll(rememberScrollState())
-        .padding(start = 24.dp, end = 24.dp, bottom = 16.dp)) {
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            PageTheme.entries.forEach {
-                FilterChip(value.theme == it, { change(value.copy(theme = it)) }, { Text(it.name) })
+    var page by rememberSaveable { mutableStateOf(false) }
+    val colors = MaterialTheme.colorScheme
+    Column(Modifier.fillMaxWidth().heightIn(max = 368.dp).verticalScroll(rememberScrollState())
+        .padding(start = 24.dp, end = 24.dp, bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+            listOf("Text", "Page").forEachIndexed { index, title ->
+                SegmentedButton(selected = page == (index == 1), onClick = { page = index == 1 },
+                    shape = SegmentedButtonDefaults.itemShape(index, 2)) { Text(title) }
             }
         }
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Typeface.entries.forEach {
-                FilterChip(value.font == it, { change(value.copy(font = it)) }, { Text(it.name) })
+        if (page) {
+            Text("Page color", style = MaterialTheme.typography.labelLarge)
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).selectableGroup(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                PageTheme.entries.forEach { theme ->
+                    val chosen = value.theme == theme
+                    val swatch = when (theme) {
+                        PageTheme.System -> if (isSystemInDarkTheme()) Theme.DARK else Theme.LIGHT
+                        PageTheme.Light -> Theme.LIGHT
+                        PageTheme.Dark -> Theme.DARK
+                        PageTheme.Paper -> Theme.SEPIA
+                    }
+                    Column(Modifier.clip(RoundedCornerShape(16.dp))
+                        .selectable(selected = chosen, role = Role.RadioButton, onClick = { change(value.copy(theme = theme)) })
+                        .padding(horizontal = 6.dp, vertical = 4.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Box(Modifier.size(46.dp).border(if (chosen) 2.dp else 1.dp,
+                            if (chosen) colors.primary else colors.outlineVariant, CircleShape)
+                            .padding(4.dp).background(Color(swatch.backgroundColor), CircleShape),
+                            contentAlignment = Alignment.Center) {
+                            Text("A", color = Color(swatch.contentColor), fontFamily = ComposeFont.Serif,
+                                style = MaterialTheme.typography.titleMedium,
+                                modifier = Modifier.clearAndSetSemantics { })
+                        }
+                        Text(theme.name, style = MaterialTheme.typography.labelMedium)
+                    }
+                }
             }
+            ReadingSlider("Margins", value.margins, "${value.margins}%", 50..200, 25) { change(value.copy(margins = it)) }
+        } else {
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Typeface.entries.forEach { face ->
+                    FilterChip(value.font == face, { change(value.copy(font = face)) }, {
+                        Text(face.name, fontFamily = when (face) {
+                            Typeface.Serif -> ComposeFont.Serif
+                            Typeface.Sans -> ComposeFont.SansSerif
+                            Typeface.Original -> null
+                        })
+                    })
+                }
+            }
+            ReadingSlider("Text size", value.scale, "${value.scale}%", 70..200, 10) { change(value.copy(scale = it)) }
+            ReadingSlider("Line spacing", value.leading ?: 120, value.leading?.let { "${it}%" } ?: "Original",
+                100..200, 10) { change(value.copy(leading = it)) }
         }
-        ReadingSlider("Text size", value.scale, "${value.scale}%", 70..200, 10) { change(value.copy(scale = it)) }
-        ReadingSlider("Line spacing", value.leading ?: 120, value.leading?.let { "${it}%" } ?: "Original",
-            100..200, 10) { change(value.copy(leading = it)) }
-        ReadingSlider("Margins", value.margins, "${value.margins}%", 50..200, 25) { change(value.copy(margins = it)) }
-        if (value != ReadingAppearance()) TextButton(onClick = { change(ReadingAppearance()) },
-            modifier = Modifier.align(Alignment.End)) { Text("Reset") }
     }
 }
 
 @Composable
 private fun ReadingSlider(label: String, value: Int, display: String, range: IntRange,
                           step: Int, change: (Int) -> Unit) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(label, style = MaterialTheme.typography.labelLarge)
-        Text(display, style = MaterialTheme.typography.labelLarge)
+    Column {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(label, style = MaterialTheme.typography.labelLarge)
+            Text(display, style = MaterialTheme.typography.labelLarge)
+        }
+        Slider(value.toFloat(), onValueChange = {
+            val snapped = range.first + ((it - range.first) / step).roundToInt() * step
+            if (snapped != value) change(snapped)
+        }, modifier = Modifier.semantics { contentDescription = label },
+            valueRange = range.first.toFloat()..range.last.toFloat(),
+            steps = (range.last - range.first) / step - 1)
     }
-    Slider(value.toFloat(), onValueChange = {
-        val snapped = range.first + ((it - range.first) / step).roundToInt() * step
-        if (snapped != value) change(snapped)
-    }, modifier = Modifier.semantics { contentDescription = label },
-        valueRange = range.first.toFloat()..range.last.toFloat(),
-        steps = (range.last - range.first) / step - 1)
 }
