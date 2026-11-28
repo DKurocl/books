@@ -32,8 +32,34 @@ class BooksApp : Application() {
     }
     val documents by lazy { Documents(this) }
 
+    private val appearanceWrites = kotlinx.coroutines.channels.Channel<ReadingAppearance>(
+        kotlinx.coroutines.channels.Channel.CONFLATED
+    )
+
+    @Volatile private var latestAppearance: ReadingAppearance? = null
+
+    internal suspend fun currentAppearance(): ReadingAppearance =
+        latestAppearance ?: readAppearance().let { latestAppearance ?: it }
+
+    internal fun persistAppearance(value: ReadingAppearance) {
+        latestAppearance = value
+        appearanceWrites.trySend(value)
+    }
+
     override fun onCreate() {
         super.onCreate()
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            for (value in appearanceWrites) {
+                try {
+                    writeAppearance(value)
+                } catch (e: IOException) {
+                    android.util.Log.w("Books", "Could not save reading appearance", e)
+                    withContext(Dispatchers.Main) {
+                        android.widget.Toast.makeText(this@BooksApp, "Couldn’t save reading settings.", android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+        }
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             documents.cleanUnusedFiles()
         }

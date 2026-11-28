@@ -1,6 +1,8 @@
 package dev.dkurocl.books
 
 import android.os.Bundle
+import android.content.res.Configuration
+import androidx.activity.compose.BackHandler
 import android.view.Gravity
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityManager
@@ -34,10 +36,18 @@ import org.readium.r2.shared.publication.Publication
 class ReaderActivity : AppCompatActivity() {
     private var publication: Publication? = null
 
+    private var returnLocation by mutableStateOf<String?>(null)
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString("searchOrigin", returnLocation)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         // The navigator needs the reopened EPUB before its fragment can be recreated.
         // Its durable state is the book ID in the intent and the locator in Room.
         super.onCreate(null)
+        returnLocation = savedInstanceState?.getString("searchOrigin")
         val container = FragmentContainerView(this).apply { id = R.id.reader_container }
         val root = FrameLayout(this)
         root.addView(container, FrameLayout.LayoutParams(-1, -1))
@@ -59,7 +69,10 @@ class ReaderActivity : AppCompatActivity() {
                 }
                 val epub = requireNotNull(publication)
                 val initial = book.locator?.let { Locator.fromJSON(JSONObject(it)) }
-                val factory = EpubNavigatorFactory(epub).createFragmentFactory(initial)
+                val dark = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+                var appearance by mutableStateOf(app.currentAppearance())
+                val factory = EpubNavigatorFactory(epub).createFragmentFactory(initial,
+                    initialPreferences = appearance.preferences(dark))
                 val reader = lifecycle.withResumed {
                     val fragment = factory.instantiate(classLoader, EpubNavigatorFragment::class.java.name) as EpubNavigatorFragment
                     supportFragmentManager.beginTransaction().replace(container.id, fragment).commitNow()
@@ -79,15 +92,30 @@ class ReaderActivity : AppCompatActivity() {
                 val chapters = chaptersOf(epub)
                 controls.setContent {
                     BooksTheme {
-                        ReaderControls(controlsVisible, chapters,
+                        BackHandler(enabled = returnLocation != null) {
+                            val origin = returnLocation?.let { Locator.fromJSON(JSONObject(it)) }
+                            if (origin != null && reader.go(origin)) controlsVisible = accessibility.isTouchExplorationEnabled
+                            returnLocation = null
+                        }
+                        ReaderControls(controlsVisible, chapters, reader, epub, app.catalog, book,
+                            appearance = appearance,
+                            changeAppearance = { chosen ->
+                                appearance = chosen
+                                reader.submitPreferences(chosen.preferences(dark))
+                                app.persistAppearance(chosen)
+                            },
                             hide = { controlsVisible = false },
                             keepVisible = accessibility.isTouchExplorationEnabled,
-                            select = { chapter ->
-                                val moved = reader.go(chapter.link)
-                                if (moved) controlsVisible = accessibility.isTouchExplorationEnabled
-                                else Toast.makeText(this@ReaderActivity, "Couldn’t open this chapter.", Toast.LENGTH_SHORT).show()
-                                moved
-                            }
+                            select = { chapter -> reader.go(chapter.link) },
+                            navigate = { locator, fromSearch ->
+                                val origin = reader.currentLocator.value
+                                reader.go(locator).also { moved ->
+                                    if (moved && fromSearch && returnLocation == null) {
+                                        returnLocation = origin.toJSON().toString()
+                                    }
+                                }
+                            },
+                            afterJump = { controlsVisible = accessibility.isTouchExplorationEnabled }
                         )
                     }
                 }

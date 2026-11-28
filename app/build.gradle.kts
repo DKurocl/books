@@ -15,6 +15,7 @@ android {
         versionCode = 1
         versionName = "0.1.0"
     }
+    sourceSets.getByName("test").resources.srcDir("schemas")
     testOptions.unitTests.isIncludeAndroidResources = true
     buildFeatures { compose = true }
     compileOptions {
@@ -32,6 +33,7 @@ dependencies {
     debugImplementation("androidx.compose.ui:ui-test-manifest:1.8.2")
     testImplementation("org.robolectric:robolectric:4.15.1")
     implementation("androidx.activity:activity-compose:1.10.1")
+    implementation("androidx.datastore:datastore-preferences:1.1.7")
     implementation("androidx.compose.material3:material3:1.5.0-alpha01")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.1")
     implementation("androidx.room:room-runtime:2.7.2")

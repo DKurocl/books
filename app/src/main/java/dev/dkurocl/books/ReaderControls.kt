@@ -13,6 +13,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
+import android.widget.Toast
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import org.json.JSONObject
+import org.readium.r2.navigator.epub.EpubNavigatorFragment
+import org.readium.r2.shared.publication.Locator
+import org.readium.r2.shared.publication.epub.EpubLayout
+import org.readium.r2.shared.publication.presentation.presentation
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import org.readium.r2.shared.publication.Link
 import org.readium.r2.shared.publication.Publication
 
@@ -28,48 +40,108 @@ internal fun chaptersOf(publication: Publication): List<Chapter> = buildList {
     appendLinks(publication.tableOfContents.ifEmpty { publication.readingOrder }, 0)
 }
 
+private enum class Panel(val title: String, val icon: Int) {
+    Contents("Contents", R.drawable.reader_contents),
+    Bookmarks("Bookmarks", R.drawable.reader_bookmark),
+    Search("Search", R.drawable.shelf_search),
+    Appearance("Appearance", 0)
+}
+
+internal fun bookmarkAt(book: Book, position: Locator, chapters: List<Chapter>): Bookmark {
+    val name = position.title?.takeIf { it.isNotBlank() }
+        ?: chapters.firstOrNull { it.link.href.toString().substringBefore('#') == position.href.toString().substringBefore('#') }?.title
+        ?: book.title
+    val percent = position.locations.totalProgression?.let { kotlin.math.round(it * 100).toInt() }
+    val excerpt = position.text.highlight?.trim()?.takeIf { it.isNotEmpty() }?.take(100)
+    val label = listOfNotNull(name, percent?.let { "$it%" }, excerpt).joinToString(" · ")
+    return Bookmark(book.id, position.toJSON().toString(), label, System.currentTimeMillis())
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ReaderControls(
     visible: Boolean,
     chapters: List<Chapter>,
+    reader: EpubNavigatorFragment,
+    publication: Publication,
+    catalog: Catalog,
+    book: Book,
+    appearance: ReadingAppearance,
+    changeAppearance: (ReadingAppearance) -> Unit,
     keepVisible: Boolean,
     hide: () -> Unit,
-    select: (Chapter) -> Boolean
+    select: (Chapter) -> Boolean,
+    navigate: (Locator, Boolean) -> Boolean,
+    afterJump: () -> Unit
 ) {
-    var contents by remember { mutableStateOf(false) }
-    BackHandler(enabled = visible && !contents && !keepVisible, onBack = hide)
+    var panel by remember { mutableStateOf<Panel?>(null) }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    fun jump(moved: Boolean) {
+        if (moved) {
+            panel = null
+            afterJump()
+        } else Toast.makeText(context, "Couldn’t open that passage.", Toast.LENGTH_SHORT).show()
+    }
+    fun store(action: suspend () -> Unit) {
+        scope.launch {
+            try {
+                action()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: android.database.SQLException) {
+                Toast.makeText(context, "Couldn’t update bookmarks.", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+    BackHandler(enabled = visible && panel == null && !keepVisible, onBack = hide)
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         AnimatedVisibility(visible) {
-            Surface(
-                onClick = { contents = true },
-                modifier = Modifier.padding(bottom = 12.dp),
-                shape = CircleShape, shadowElevation = 3.dp,
-                color = MaterialTheme.colorScheme.secondaryContainer
-            ) {
-                Row(Modifier.padding(horizontal = 20.dp).heightIn(min = 52.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Icon(painterResource(R.drawable.reader_contents), null)
-                    Text("Contents", style = MaterialTheme.typography.labelLarge)
+            Surface(modifier = Modifier.padding(bottom = 12.dp), shape = CircleShape,
+                shadowElevation = 3.dp, color = MaterialTheme.colorScheme.secondaryContainer) {
+                Row(Modifier.padding(horizontal = 8.dp, vertical = 2.dp)) {
+                    Panel.entries.forEach { action ->
+                        if (action == Panel.Appearance && publication.metadata.presentation.layout == EpubLayout.FIXED) return@forEach
+                        IconButton(onClick = { panel = action }) {
+                            if (action == Panel.Appearance) {
+                                Text("Aa", Modifier.semantics { contentDescription = action.title },
+                                    style = MaterialTheme.typography.titleMedium)
+                            } else Icon(painterResource(action.icon), action.title)
+                        }
+                    }
                 }
             }
         }
     }
-    if (contents) {
-        ModalBottomSheet(onDismissRequest = { contents = false }) {
-            Text("Contents", Modifier.padding(start = 24.dp, bottom = 12.dp),
-                style = MaterialTheme.typography.headlineSmall)
-            LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
+    val active = panel ?: return
+    ModalBottomSheet(onDismissRequest = { panel = null },
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Text(active.title, Modifier.padding(start = 24.dp, bottom = 12.dp),
+            style = MaterialTheme.typography.headlineSmall)
+        when (active) {
+            Panel.Contents -> LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
                 items(chapters) { chapter ->
                     Text(chapter.title,
-                        modifier = Modifier.fillMaxWidth()
-                            .clickable { if (select(chapter)) contents = false }
+                        modifier = Modifier.fillMaxWidth().clickable { jump(select(chapter)) }
                             .padding(start = (24 + chapter.level.coerceAtMost(4) * 14).dp,
                                 end = 24.dp, top = 14.dp, bottom = 14.dp),
                         style = MaterialTheme.typography.bodyLarge)
                 }
             }
+            Panel.Bookmarks -> {
+                val marks by remember(book.id) { catalog.bookmarks(book.id) }.collectAsStateWithLifecycle(initialValue = null)
+                val position by reader.currentLocator.collectAsStateWithLifecycle()
+                val mark = remember(position) { bookmarkAt(book, position, chapters) }
+                BookmarkSheet(marks, mark,
+                    save = { store { catalog.saveBookmark(it) } },
+                    remove = { store { catalog.removeBookmark(it) } },
+                    select = { saved ->
+                        val locator = Locator.fromJSON(JSONObject(saved.locator))
+                        jump(locator != null && navigate(locator, false))
+                    })
+            }
+            Panel.Appearance -> AppearanceSheet(appearance, changeAppearance)
+            Panel.Search -> SearchSheet(publication::findPassages) { jump(navigate(it, true)) }
         }
     }
 }
