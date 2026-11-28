@@ -13,6 +13,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.graphics.ColorUtils
+import androidx.core.view.WindowCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.fragment.app.FragmentContainerView
@@ -63,14 +65,24 @@ class ReaderActivity : AppCompatActivity() {
         val app = application as BooksApp
         lifecycleScope.launch {
             try {
+                val dark = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+                var appearance by mutableStateOf(app.currentAppearance())
+                fun applyPageColor(theme: PageTheme) {
+                    val color = theme.resolve(dark).backgroundColor
+                    root.setBackgroundColor(color)
+                    val light = ColorUtils.calculateLuminance(color) > 0.45
+                    WindowCompat.getInsetsController(window, root).apply {
+                        isAppearanceLightStatusBars = light
+                        isAppearanceLightNavigationBars = light
+                    }
+                }
+                applyPageColor(appearance.theme)
                 val book = app.catalog.find(id) ?: return@launch finish()
                 withContext(Dispatchers.IO) {
                     publication = app.documents.open(app.documents.file(book.id))
                 }
                 val epub = requireNotNull(publication)
                 val initial = book.locator?.let { Locator.fromJSON(JSONObject(it)) }
-                val dark = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
-                var appearance by mutableStateOf(app.currentAppearance())
                 val factory = EpubNavigatorFactory(epub).createFragmentFactory(initial,
                     initialPreferences = appearance.preferences(dark))
                 val reader = lifecycle.withResumed {
@@ -100,6 +112,7 @@ class ReaderActivity : AppCompatActivity() {
                         ReaderControls(controlsVisible, chapters, reader, epub, app.catalog, book,
                             appearance = appearance,
                             changeAppearance = { chosen ->
+                                if (chosen.theme != appearance.theme) applyPageColor(chosen.theme)
                                 appearance = chosen
                                 reader.submitPreferences(chosen.preferences(dark))
                                 app.persistAppearance(chosen)

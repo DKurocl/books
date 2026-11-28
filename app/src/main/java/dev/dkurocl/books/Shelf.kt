@@ -162,11 +162,11 @@ private fun ContinueBook(book: Book, load: suspend (String) -> Bitmap?, read: ()
     val fraction = locator?.optJSONObject("locations")?.optDouble("totalProgression")
         ?.takeIf { it.isFinite() }?.toFloat()?.coerceIn(0f, 1f)
     val chapter = locator?.optString("title")?.takeIf { it.isNotBlank() && it != book.title }
-    Surface(onClick = read, shape = RoundedCornerShape(28.dp), color = colors.secondaryContainer) {
+    Surface(onClick = read, shape = RoundedCornerShape(28.dp), color = colors.surfaceContainerHigh) {
         Column(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 18.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Continue reading", style = MaterialTheme.typography.labelLarge)
+                Text("Continue reading", color = colors.primary, style = MaterialTheme.typography.labelLarge)
                 BookMenu(book, remove)
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
@@ -174,7 +174,7 @@ private fun ContinueBook(book: Book, load: suspend (String) -> Bitmap?, read: ()
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(book.title, style = MaterialTheme.typography.headlineSmall, fontFamily = FontFamily.Serif,
                         fontWeight = FontWeight.Medium, maxLines = 4, overflow = TextOverflow.Ellipsis)
-                    if (book.author.isNotBlank()) Text(book.author, style = MaterialTheme.typography.bodyMedium,
+                    if (book.author.isNotBlank()) Text(book.author, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant,
                         maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }
@@ -186,8 +186,8 @@ private fun ContinueBook(book: Book, load: suspend (String) -> Bitmap?, read: ()
                     if (fraction != null) {
                         LinearProgressIndicator(progress = { fraction },
                             modifier = if (chapter == null) Modifier.weight(1f) else Modifier.width(48.dp),
-                            color = colors.onSecondaryContainer,
-                            trackColor = colors.onSecondaryContainer.copy(alpha = 0.15f))
+                            color = colors.primary,
+                            trackColor = colors.onSurface.copy(alpha = 0.13f))
                         Text("${(fraction * 100).roundToInt()}%", style = MaterialTheme.typography.labelLarge)
                     }
                 }
@@ -209,7 +209,7 @@ private fun ShelfBook(book: Book, compact: Boolean, cover: suspend (String) -> B
             }
         } else {
             Column {
-                BookCover(book, Modifier.fillMaxWidth().aspectRatio(.84f), cover)
+                BookCover(book, Modifier.fillMaxWidth().aspectRatio(.75f), cover)
                 Row(Modifier.padding(top = 6.dp, start = 3.dp), verticalAlignment = Alignment.Top) {
                     BookCaption(book, Modifier.weight(1f).padding(top = 4.dp))
                     BookMenu(book, remove)
@@ -248,15 +248,18 @@ private fun BookCover(book: Book, modifier: Modifier, load: suspend (String) -> 
     val (paper, ink) = when (Math.floorMod(book.id.hashCode(), 4)) {
         0 -> colors.tertiaryContainer to colors.onTertiaryContainer
         1 -> colors.primaryContainer to colors.onPrimaryContainer
-        2 -> colors.inverseSurface to colors.inverseOnSurface
+        2 -> colors.surfaceContainerHighest to colors.primary
         else -> colors.secondary to colors.onSecondary
     }
-    Box(modifier.clip(RoundedCornerShape(4.dp, 12.dp, 12.dp, 4.dp))
-        .background(if (image == null) paper else colors.surfaceContainer), contentAlignment = Alignment.Center) {
+    val corners = RoundedCornerShape(3.dp, 8.dp, 8.dp, 3.dp)
+    BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
         val bitmap = image
         if (bitmap != null) {
-            Image(bitmap.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
-        } else {
+            val ratio = bitmap.width.toFloat() / bitmap.height
+            val width = minOf(maxWidth, maxHeight * ratio)
+            Image(bitmap.asImageBitmap(), null, Modifier.size(width, width / ratio).clip(corners),
+                contentScale = ContentScale.Fit)
+        } else Box(Modifier.fillMaxSize().clip(corners).background(paper), contentAlignment = Alignment.Center) {
             Canvas(Modifier.fillMaxSize()) {
                 val w = size.width
                 val h = size.height

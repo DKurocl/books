@@ -44,6 +44,14 @@ private val themeKey = stringPreferencesKey("theme")
 private val fontKey = stringPreferencesKey("font")
 
 internal enum class PageTheme { System, Light, Dark, Paper }
+@OptIn(ExperimentalReadiumApi::class)
+internal fun PageTheme.resolve(systemDark: Boolean): Theme = when (this) {
+    PageTheme.System -> if (systemDark) Theme.DARK else Theme.LIGHT
+    PageTheme.Light -> Theme.LIGHT
+    PageTheme.Dark -> Theme.DARK
+    PageTheme.Paper -> Theme.SEPIA
+}
+
 internal enum class Typeface { Original, Serif, Sans }
 
 internal data class ReadingAppearance(
@@ -64,12 +72,7 @@ internal data class ReadingAppearance(
             Typeface.Serif -> FontFamily.SERIF
             Typeface.Sans -> FontFamily.SANS_SERIF
         },
-        theme = when (theme) {
-            PageTheme.System -> if (systemDark) Theme.DARK else Theme.LIGHT
-            PageTheme.Light -> Theme.LIGHT
-            PageTheme.Dark -> Theme.DARK
-            PageTheme.Paper -> Theme.SEPIA
-        }
+        theme = theme.resolve(systemDark)
     )
 }
 
@@ -113,12 +116,7 @@ internal fun AppearanceSheet(value: ReadingAppearance, change: (ReadingAppearanc
                 horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 PageTheme.entries.forEach { theme ->
                     val chosen = value.theme == theme
-                    val swatch = when (theme) {
-                        PageTheme.System -> if (isSystemInDarkTheme()) Theme.DARK else Theme.LIGHT
-                        PageTheme.Light -> Theme.LIGHT
-                        PageTheme.Dark -> Theme.DARK
-                        PageTheme.Paper -> Theme.SEPIA
-                    }
+                    val swatch = theme.resolve(isSystemInDarkTheme())
                     Column(Modifier.clip(RoundedCornerShape(16.dp))
                         .selectable(selected = chosen, role = Role.RadioButton, onClick = { change(value.copy(theme = theme)) })
                         .padding(horizontal = 6.dp, vertical = 4.dp),
