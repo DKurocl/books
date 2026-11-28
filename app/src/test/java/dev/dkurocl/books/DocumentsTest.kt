@@ -19,6 +19,33 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35])
 class DocumentsTest {
     @Test
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    fun rebuildsCoverAfterCacheLossAndRemovesOnlyThePrivateCopy() = runBlocking {
+        val app = RuntimeEnvironment.getApplication() as BooksApp
+        val source = File(app.cacheDir, "original.epub")
+        source.writeBytes(requireNotNull(javaClass.getResourceAsStream("/illustrated.epub")).use { it.readBytes() })
+        val book = app.documents.import(Uri.fromFile(source))
+        val image = requireNotNull(app.documents.cover(book.id))
+        assertTrue(maxOf(image.width, image.height) in 1..512)
+        val cached = File(app.cacheDir, "book-covers/${book.id}.webp")
+        assertTrue(cached.delete())
+        val reopened = Documents(app)
+        assertNotNull(reopened.cover(book.id))
+        assertTrue(cached.exists())
+        app.documents.remove(book.id)
+        assertNull(app.catalog.find(book.id))
+        assertFalse(app.documents.file(book.id).exists())
+        assertFalse(cached.exists())
+        assertNull(app.documents.cover(book.id))
+        assertTrue(source.isFile)
+        assertEquals(book.id, app.documents.import(Uri.fromFile(source)).id)
+        // Simulate interruption after the deletion was committed but before unlinking the file.
+        app.catalog.remove(book.id)
+        app.documents.cleanUnusedFiles()
+        assertFalse(app.documents.file(book.id).exists())
+    }
+
+    @Test
     fun importsOnceAndReadsPrivateCopyAfterOriginalIsRemoved() = runBlocking {
         val app = RuntimeEnvironment.getApplication() as BooksApp
         val source = File(app.cacheDir, "first.epub")

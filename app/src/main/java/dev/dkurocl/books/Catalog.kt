@@ -21,6 +21,12 @@ interface Catalog {
     @Query("SELECT * FROM books WHERE id = :id")
     suspend fun find(id: String): Book?
 
+    @Query("SELECT id FROM books")
+    suspend fun ids(): List<String>
+
+    @Query("DELETE FROM books WHERE id = :id")
+    suspend fun remove(id: String)
+
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun add(book: Book)
 

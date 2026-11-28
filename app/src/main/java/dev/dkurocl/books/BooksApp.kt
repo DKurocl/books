@@ -2,6 +2,12 @@ package dev.dkurocl.books
 
 import android.app.Application
 import android.net.Uri
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.util.LruCache
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import androidx.room.Room
 import java.io.File
 import java.io.IOException
@@ -25,6 +31,13 @@ class BooksApp : Application() {
         Room.databaseBuilder(this, BooksDatabase::class.java, "books.db").build().catalog()
     }
     val documents by lazy { Documents(this) }
+
+    override fun onCreate() {
+        super.onCreate()
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            documents.cleanUnusedFiles()
+        }
+    }
 }
 
 class Documents(private val app: BooksApp) {
@@ -34,9 +47,88 @@ class Documents(private val app: BooksApp) {
     private val opener = PublicationOpener(
         DefaultPublicationParser(app, http, assets, pdfFactory = null)
     )
+    private val covers = File(app.cacheDir, "book-covers")
+    private val thumbnails = object : LruCache<String, Bitmap>(4 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount
+    }
     private val importLock = Mutex()
 
     fun file(id: String) = File(directory, "$id.epub")
+
+    suspend fun cleanUnusedFiles() = withContext(Dispatchers.IO) {
+        importLock.withLock {
+            val ids = app.catalog.ids().toHashSet()
+            directory.listFiles()?.filter { it.extension == "epub" && it.nameWithoutExtension !in ids }
+                ?.forEach { it.delete() }
+            covers.listFiles()?.filter { it.nameWithoutExtension !in ids }?.forEach { it.delete() }
+        }
+    }
+
+    suspend fun remove(id: String) = withContext(Dispatchers.IO) {
+        importLock.withLock {
+            app.catalog.remove(id)
+            // A process death after the database commit is finished by cleanUnusedFiles().
+            file(id).delete()
+            File(covers, "$id.webp").delete()
+            File(covers, "$id.none").delete()
+            thumbnails.remove(id)
+            Unit
+        }
+    }
+
+    suspend fun cover(id: String): Bitmap? = withContext(Dispatchers.IO) {
+        importLock.withLock {
+            thumbnails.get(id)?.let { return@withLock it }
+            val cached = File(covers, "$id.webp")
+            val missing = File(covers, "$id.none")
+            if (missing.exists() || !file(id).isFile) return@withLock null
+            val fromDisk = if (cached.exists()) BitmapFactory.decodeFile(cached.path) else null
+            val bitmap = fromDisk ?: run {
+                val publication = open(file(id))
+                val decoded = try {
+                    publication.thumbnail()
+                } finally {
+                    publication.close()
+                }
+                covers.mkdirs()
+                if (decoded == null) {
+                    missing.createNewFile()
+                    return@withLock null
+                }
+                val temp = File(covers, "$id.tmp")
+                try {
+                    val written = temp.outputStream().use { decoded.compress(Bitmap.CompressFormat.WEBP_LOSSLESS, 100, it) }
+                    if (written) temp.renameTo(cached)
+                } finally {
+                    temp.delete()
+                }
+                decoded
+            }
+            thumbnails.put(id, bitmap)
+            bitmap
+        }
+    }
+
+    private suspend fun Publication.thumbnail(): Bitmap? {
+        val link = linkWithRel("cover") ?: return null
+        val resource = get(link) ?: return null
+        val bytes = try {
+            val length = resource.length().getOrNull() ?: return null
+            if (length !in 1L..16_777_216L) return null
+            resource.read(0L until length).getOrNull() ?: return null
+        } finally {
+            resource.close()
+        }
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        val largest = maxOf(bounds.outWidth, bounds.outHeight)
+        if (largest <= 0) return null
+        val options = BitmapFactory.Options().apply { inSampleSize = 1 }
+        while (largest / options.inSampleSize > 512) {
+            options.inSampleSize = options.inSampleSize * 2
+        }
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+    }
 
     suspend fun open(file: File): Publication {
         val asset = assets.retrieve(file.toUrl()).getOrElse { throw IOException("Unreadable file") }
