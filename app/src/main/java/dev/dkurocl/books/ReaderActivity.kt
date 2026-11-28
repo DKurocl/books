@@ -1,7 +1,14 @@
 package dev.dkurocl.books
 
 import android.os.Bundle
+import android.view.Gravity
 import android.view.ViewGroup
+import android.view.accessibility.AccessibilityManager
+import android.widget.FrameLayout
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.ComposeView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
@@ -17,6 +24,9 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import org.readium.r2.navigator.epub.EpubNavigatorFactory
 import org.readium.r2.navigator.epub.EpubNavigatorFragment
+import org.readium.r2.navigator.input.InputListener
+import org.readium.r2.navigator.input.TapEvent
+import org.readium.r2.navigator.util.DirectionalNavigationAdapter
 import org.readium.r2.shared.publication.Locator
 import org.readium.r2.shared.publication.Publication
 
@@ -29,8 +39,12 @@ class ReaderActivity : AppCompatActivity() {
         // Its durable state is the book ID in the intent and the locator in Room.
         super.onCreate(null)
         val container = FragmentContainerView(this).apply { id = R.id.reader_container }
-        setContentView(container, ViewGroup.LayoutParams(-1, -1))
-        ViewCompat.setOnApplyWindowInsetsListener(container) { view, insets ->
+        val root = FrameLayout(this)
+        root.addView(container, FrameLayout.LayoutParams(-1, -1))
+        val controls = ComposeView(this)
+        root.addView(controls, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
+        setContentView(root, ViewGroup.LayoutParams(-1, -1))
+        ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
             view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
             insets
@@ -51,7 +65,32 @@ class ReaderActivity : AppCompatActivity() {
                     supportFragmentManager.beginTransaction().replace(container.id, fragment).commitNow()
                     fragment
                 }
-                reader.addInputListener(org.readium.r2.navigator.util.DirectionalNavigationAdapter(reader))
+                val accessibility = getSystemService(AccessibilityManager::class.java)
+                var controlsVisible by mutableStateOf(accessibility.isTouchExplorationEnabled)
+                reader.addInputListener(DirectionalNavigationAdapter(reader))
+                reader.addInputListener(object : InputListener {
+                    override fun onTap(event: TapEvent): Boolean {
+                        val fraction = event.point.x / reader.publicationView.width.coerceAtLeast(1)
+                        if (fraction !in 0.3f..0.7f) return false
+                        controlsVisible = !controlsVisible || accessibility.isTouchExplorationEnabled
+                        return true
+                    }
+                })
+                val chapters = chaptersOf(epub)
+                controls.setContent {
+                    BooksTheme {
+                        ReaderControls(controlsVisible, chapters,
+                            hide = { controlsVisible = false },
+                            keepVisible = accessibility.isTouchExplorationEnabled,
+                            select = { chapter ->
+                                val moved = reader.go(chapter.link)
+                                if (moved) controlsVisible = accessibility.isTouchExplorationEnabled
+                                else Toast.makeText(this, "Couldn’t open this chapter.", Toast.LENGTH_SHORT).show()
+                                moved
+                            }
+                        )
+                    }
+                }
                 app.catalog.opened(id, System.currentTimeMillis())
                 reader.currentLocator.collect { app.catalog.savePosition(id, it.toJSON().toString()) }
             } catch (e: CancellationException) {

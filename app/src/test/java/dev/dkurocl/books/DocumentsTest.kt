@@ -60,6 +60,9 @@ class DocumentsTest {
         val epub = app.documents.open(app.documents.file(first.id))
         try {
             assertEquals(2, epub.readingOrder.size)
+            val contents = chaptersOf(epub)
+            assertEquals(listOf("Один", "Два"), contents.map { it.title })
+            assertEquals(epub.readingOrder.last().href, contents.last().link.href)
             val chapter = requireNotNull(epub.locatorFromLink(epub.readingOrder.last()))
             app.catalog.savePosition(first.id, chapter.toJSON().toString())
             val reopened = Room.databaseBuilder(app, BooksDatabase::class.java, "books.db").build()

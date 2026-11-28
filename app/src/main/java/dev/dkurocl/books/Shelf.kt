@@ -155,7 +155,7 @@ private fun BookRow(book: Book, featured: Boolean, cover: suspend (String) -> Bi
             Modifier.padding(start = if (featured) 16.dp else 12.dp, end = 4.dp, top = 12.dp, bottom = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            BookCover(book, if (featured) 86.dp else 46.dp, cover)
+            key(book.id) { BookCover(book, if (featured) 86.dp else 46.dp, cover) }
             Column(Modifier.weight(1f).padding(start = 16.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 if (featured) Text("Continue reading", style = MaterialTheme.typography.labelMedium)
                 Text(book.title, maxLines = if (featured) 3 else 2, overflow = TextOverflow.Ellipsis,
