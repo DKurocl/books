@@ -33,6 +33,8 @@ class ShelfTest {
                 })
             }
         }
+        ui.onNodeWithContentDescription("Grid view").performClick()
+        ui.onNodeWithContentDescription("List view").assertIsDisplayed().performClick()
         ui.onNodeWithText("Continue reading").performClick()
         assertEquals(current, opened)
         ui.onNode(hasScrollToIndexAction()).performScrollToIndex(50)

@@ -13,7 +13,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -104,16 +103,17 @@ internal fun AppearanceSheet(value: ReadingAppearance, change: (ReadingAppearanc
     val colors = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth().heightIn(max = 368.dp).verticalScroll(rememberScrollState())
         .padding(start = 24.dp, end = 24.dp, bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+        PrimaryTabRow(selectedTabIndex = if (page) 1 else 0,
+            containerColor = Color.Transparent, divider = {}) {
             listOf("Text", "Page").forEachIndexed { index, title ->
-                SegmentedButton(selected = page == (index == 1), onClick = { page = index == 1 },
-                    shape = SegmentedButtonDefaults.itemShape(index, 2)) { Text(title) }
+                Tab(selected = page == (index == 1), onClick = { page = index == 1 },
+                    text = { Text(title) })
             }
         }
         if (page) {
             Text("Page color", style = MaterialTheme.typography.labelLarge)
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).selectableGroup(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 PageTheme.entries.forEach { theme ->
                     val chosen = value.theme == theme
                     val swatch = theme.resolve(isSystemInDarkTheme())
@@ -121,13 +121,22 @@ internal fun AppearanceSheet(value: ReadingAppearance, change: (ReadingAppearanc
                         .selectable(selected = chosen, role = Role.RadioButton, onClick = { change(value.copy(theme = theme)) })
                         .padding(horizontal = 6.dp, vertical = 4.dp),
                         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Box(Modifier.size(46.dp).border(if (chosen) 2.dp else 1.dp,
-                            if (chosen) colors.primary else colors.outlineVariant, CircleShape)
-                            .padding(4.dp).background(Color(swatch.backgroundColor), CircleShape),
+                        val shape = RoundedCornerShape(8.dp, 12.dp, 12.dp, 8.dp)
+                        Box(Modifier.size(width = 52.dp, height = 60.dp).border(if (chosen) 2.dp else 1.dp,
+                            if (chosen) colors.primary else colors.outlineVariant, shape)
+                            .padding(4.dp).clip(shape).background(Color(swatch.backgroundColor)),
                             contentAlignment = Alignment.Center) {
-                            Text("A", color = Color(swatch.contentColor), fontFamily = ComposeFont.Serif,
-                                style = MaterialTheme.typography.titleMedium,
-                                modifier = Modifier.clearAndSetSemantics { })
+                            if (theme == PageTheme.System) {
+                                Row(Modifier.fillMaxSize().clearAndSetSemantics { }) {
+                                    for (sample in listOf(Theme.LIGHT, Theme.DARK)) {
+                                        Box(Modifier.weight(1f).fillMaxHeight().background(Color(sample.backgroundColor)),
+                                            contentAlignment = Alignment.Center) {
+                                            Text("a", color = Color(sample.contentColor), fontFamily = ComposeFont.Serif)
+                                        }
+                                    }
+                                }
+                            } else Text("Aa", color = Color(swatch.contentColor), fontFamily = ComposeFont.Serif,
+                                style = MaterialTheme.typography.titleMedium, modifier = Modifier.clearAndSetSemantics { })
                         }
                         Text(theme.name, style = MaterialTheme.typography.labelMedium)
                     }

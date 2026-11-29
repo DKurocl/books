@@ -16,7 +16,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.selected
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -78,7 +77,7 @@ internal fun bookmarkAt(book: Book, position: Locator, chapters: List<Chapter>):
     return Bookmark(book.id, position.toJSON().toString(), label, System.currentTimeMillis())
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun ReaderControls(
     visible: Boolean,
@@ -119,19 +118,16 @@ internal fun ReaderControls(
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         AnimatedVisibility(visible, enter = fadeIn() + slideInVertically { it / 3 },
             exit = fadeOut() + slideOutVertically { it / 3 }) {
-            Surface(modifier = Modifier.padding(bottom = 12.dp), shape = CircleShape,
-                shadowElevation = 4.dp, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-                Row(Modifier.padding(horizontal = 6.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Panel.entries.forEach { action ->
-                        if (action == Panel.Appearance && publication.metadata.presentation.layout == EpubLayout.FIXED) return@forEach
-                        if (action == Panel.Appearance) {
-                            FilledTonalIconButton(onClick = { panel = action }) {
-                                Text("Aa", Modifier.semantics { contentDescription = action.title },
-                                    style = MaterialTheme.typography.titleMedium)
-                            }
-                        } else IconButton(onClick = { panel = action }) {
-                            Icon(painterResource(action.icon), action.title)
+            HorizontalFloatingToolbar(expanded = true, modifier = Modifier.padding(bottom = 12.dp)) {
+                Panel.entries.forEach { action ->
+                    if (action == Panel.Appearance && publication.metadata.presentation.layout == EpubLayout.FIXED) return@forEach
+                    if (action == Panel.Appearance) {
+                        FilledTonalIconButton(onClick = { panel = action }) {
+                            Text("Aa", Modifier.semantics { contentDescription = action.title },
+                                style = MaterialTheme.typography.titleMedium)
                         }
+                    } else IconButton(onClick = { panel = action }) {
+                        Icon(painterResource(action.icon), action.title)
                     }
                 }
             }
