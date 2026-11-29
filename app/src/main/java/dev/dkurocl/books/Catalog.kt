@@ -11,7 +11,8 @@ data class Book(
     val importedAt: Long,
     val openedAt: Long = 0,
     val locator: String? = null,
-    val coverId: Long? = null
+    val coverId: Long? = null,
+    @ColumnInfo(defaultValue = "0") val manga: Boolean = false
 )
 
 @Entity(
@@ -63,8 +64,8 @@ interface Catalog {
 }
 
 @Database(
-    entities = [Book::class, Bookmark::class], version = 3,
-    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3)]
+    entities = [Book::class, Bookmark::class], version = 4,
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4)]
 )
 abstract class BooksDatabase : RoomDatabase() {
     abstract fun catalog(): Catalog

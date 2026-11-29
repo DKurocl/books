@@ -2,6 +2,8 @@ package dev.dkurocl.books
 
 import android.app.Application
 import android.net.Uri
+import android.provider.OpenableColumns
+import java.util.zip.ZipFile
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.LruCache
@@ -83,7 +85,7 @@ class Documents(private val app: BooksApp) {
     }
     private val importLock = Mutex()
 
-    fun file(id: String) = File(directory, "$id.epub")
+    fun file(id: String, manga: Boolean = false) = File(directory, if (manga) "$id.cbz" else "$id.epub")
 
     suspend fun cleanUnusedFiles() = withContext(Dispatchers.IO) {
         importLock.withLock {
@@ -91,7 +93,7 @@ class Documents(private val app: BooksApp) {
             val ids = books.mapTo(HashSet()) { it.id }
             val retained = books.mapNotNull { book -> book.coverId?.let { chosenFile(book.id, it).name } }.toHashSet()
             chosenCovers.listFiles()?.filter { it.name !in retained }?.forEach { it.delete() }
-            directory.listFiles()?.filter { it.extension == "epub" && it.nameWithoutExtension !in ids }
+            directory.listFiles()?.filter { it.extension in setOf("epub", "cbz") && it.nameWithoutExtension !in ids }
                 ?.forEach { it.delete() }
             covers.listFiles()?.filter { it.nameWithoutExtension !in ids }?.forEach { it.delete() }
         }
@@ -99,11 +101,12 @@ class Documents(private val app: BooksApp) {
 
     suspend fun remove(id: String) = withContext(Dispatchers.IO) {
         importLock.withLock {
-            val selected = app.catalog.find(id)?.coverId
+            val book = app.catalog.find(id) ?: return@withLock
+            val selected = book.coverId
             app.catalog.remove(id)
             selected?.let { chosenFile(id, it).delete() }
             // A process death after the database commit is finished by cleanUnusedFiles().
-            file(id).delete()
+            file(id, book.manga).delete()
             File(covers, "$id.webp").delete()
             File(covers, "$id.none").delete()
             selected?.let { thumbnails.remove(BookCoverKey(id, it)) }
@@ -163,14 +166,14 @@ class Documents(private val app: BooksApp) {
             }
             val cached = File(covers, "$id.webp")
             val missing = File(covers, "$id.none")
-            if (missing.exists() || !file(id).isFile) return@withLock null
+            if (missing.exists() || !file(id, book.manga).isFile) return@withLock null
             val fromDisk = if (cached.exists()) BitmapFactory.decodeFile(cached.path) else null
             val bitmap = fromDisk ?: run {
-                val publication = open(file(id))
-                val decoded = try {
-                    publication.thumbnail()
-                } finally {
-                    publication.close()
+                val decoded = if (book.manga) {
+                    MangaVolume.open(file(id, true)).use { it.image(0, 512) }
+                } else {
+                    val publication = open(file(id))
+                    try { publication.thumbnail() } finally { publication.close() }
                 }
                 covers.mkdirs()
                 if (decoded == null) {
@@ -225,6 +228,18 @@ class Documents(private val app: BooksApp) {
         return book
     }
 
+    private fun displayName(uri: Uri): String {
+        val fallback = uri.lastPathSegment.orEmpty().substringAfterLast('/')
+        if (uri.scheme == "file") return fallback
+        return try {
+            app.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+                if (it.moveToFirst()) it.getString(0) else null
+            } ?: fallback
+        } catch (_: IllegalArgumentException) {
+            fallback
+        }
+    }
+
     suspend fun import(uri: Uri): Book = withContext(Dispatchers.IO) {
         importLock.withLock {
             directory.mkdirs()
@@ -237,16 +252,27 @@ class Documents(private val app: BooksApp) {
                 }
                 val id = digest.digest().joinToString("") { "%02x".format(it) }
                 val existing = app.catalog.find(id)
-                if (existing != null && file(id).isFile) return@withLock existing
+                if (existing != null && file(id, existing.manga).isFile) return@withLock existing
 
-                val publication = open(stage)
-                val book = try {
-                    Book(id, publication.metadata.title?.takeIf { it.isNotBlank() } ?: "Untitled",
-                        publication.metadata.authors.joinToString { it.name }, System.currentTimeMillis())
-                } finally {
-                    publication.close()
+                val name = displayName(uri)
+                val extension = name.substringAfterLast('.', "").lowercase()
+                val mime = if (extension in setOf("epub", "cbz", "zip")) null else app.contentResolver.getType(uri)
+                val archive = extension in setOf("cbz", "zip") || mime in setOf("application/vnd.comicbook+zip",
+                    "application/x-cbz", "application/zip", "application/x-zip-compressed")
+                val manga = archive && extension != "epub" && ZipFile(stage).use { it.getEntry("META-INF/container.xml") == null }
+                val book = if (manga) {
+                    MangaVolume.open(stage).close()
+                    Book(id, name.substringBeforeLast('.').ifBlank { "Manga" }, "", System.currentTimeMillis(), manga = true)
+                } else {
+                    val publication = open(stage)
+                    try {
+                        Book(id, publication.metadata.title?.takeIf { it.isNotBlank() } ?: "Untitled",
+                            publication.metadata.authors.joinToString { it.name }, System.currentTimeMillis())
+                    } finally {
+                        publication.close()
+                    }
                 }
-                if (!stage.renameTo(file(id))) throw IOException("Could not store EPUB")
+                if (!stage.renameTo(file(id, book.manga))) throw IOException("Could not store book")
                 app.catalog.add(book)
                 existing ?: book
             } finally {

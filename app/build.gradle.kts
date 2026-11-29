@@ -14,8 +14,8 @@ android {
         applicationId = "dev.dkurocl.books"
         minSdk = 35
         targetSdk = 36
-        versionCode = 10000
-        versionName = "1.0.0"
+        versionCode = 10100
+        versionName = "1.1.0"
     }
     buildTypes.getByName("release") {
         ndk.abiFilters += "arm64-v8a"

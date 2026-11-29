@@ -29,7 +29,7 @@ class LibraryActivity : ComponentActivity() {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Toast.makeText(this@LibraryActivity, "Couldn’t import this EPUB. Check that it opens and is DRM-free.", Toast.LENGTH_LONG).show()
+                Toast.makeText(this@LibraryActivity, "Choose a DRM-free EPUB or a CBZ with JPG, PNG or WebP pages.", Toast.LENGTH_LONG).show()
             } finally {
                 importing = false
             }
@@ -37,7 +37,7 @@ class LibraryActivity : ComponentActivity() {
     }
 
     private fun read(book: Book) {
-        startActivity(Intent(this, ReaderActivity::class.java).putExtra("book", book.id))
+        startActivity(Intent(this, if (book.manga) MangaActivity::class.java else ReaderActivity::class.java).putExtra("book", book.id))
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -51,7 +51,8 @@ class LibraryActivity : ComponentActivity() {
                 Shelf(
                     books = books,
                     importing = importing,
-                    add = { picker.launch(arrayOf("application/epub+zip")) },
+                    // Some document providers label CBZ files with a vendor-specific MIME type.
+                    add = { picker.launch(arrayOf("*/*")) },
                     read = ::read,
                     findCover = { editingCover = it.id },
                     cover = app.documents::cover,

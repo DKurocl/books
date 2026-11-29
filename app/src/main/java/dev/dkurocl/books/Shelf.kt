@@ -88,7 +88,7 @@ internal fun Shelf(
                             IconButton(onClick = { searching = true }) { ShelfIcon(R.drawable.shelf_search, "Search library") }
                             FilledTonalIconButton(onClick = add, enabled = !importing,
                                 modifier = Modifier.padding(end = 8.dp)) {
-                                ShelfIcon(R.drawable.shelf_add, if (importing) "Importing…" else "Add EPUB")
+                                ShelfIcon(R.drawable.shelf_add, if (importing) "Importing…" else "Add book")
                             }
                         }
                     })
@@ -103,9 +103,10 @@ internal fun Shelf(
                     Icon(painterResource(R.drawable.book_mark), null, Modifier.size(96.dp),
                         tint = MaterialTheme.colorScheme.primary)
                     Text("Add your first book", style = MaterialTheme.typography.headlineSmall)
+                    Text("EPUB or CBZ", style = MaterialTheme.typography.bodyMedium)
                     Spacer(Modifier.height(16.dp))
                     Button(onClick = add, enabled = !importing) {
-                        Text(if (importing) "Importing…" else "Add EPUB")
+                        Text(if (importing) "Importing…" else "Add book")
                     }
                 }
                 return@Column
@@ -158,7 +159,7 @@ internal fun Shelf(
         AlertDialog(
             onDismissRequest = { removalId = null },
             title = { Text("Remove book?") },
-            text = { Text("Remove “${selection.title}” and its reading position from Books? Your original EPUB stays in Files.") },
+            text = { Text("Remove “${selection.title}” and its reading position from Books? Your original file stays in Files.") },
             confirmButton = {
                 TextButton(onClick = { removalId = null; remove(selection) }) { Text("Remove") }
             },
