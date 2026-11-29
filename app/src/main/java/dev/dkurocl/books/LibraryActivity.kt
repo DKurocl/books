@@ -67,7 +67,7 @@ class LibraryActivity : ComponentActivity() {
                         }
                     }
                 )
-                val book = books?.find { it.id == editingCover }
+                val book = editingCover?.let { id -> books?.find { it.id == id } }
                 if (book != null) key(book.id) {
                     CoverPicker(book, OnlineCovers::search, { OnlineCovers.image(it, full = false) },
                         apply = { id ->

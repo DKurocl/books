@@ -20,7 +20,9 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.fragment.app.FragmentContainerView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.withResumed
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -38,11 +40,13 @@ import org.readium.r2.shared.publication.Publication
 class ReaderActivity : AppCompatActivity() {
     private var publication: Publication? = null
 
+    private var positions: StateFlow<Locator>? = null
     private var returnLocation by mutableStateOf<String?>(null)
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putString("searchOrigin", returnLocation)
+        positions?.let { outState.putString("readingPosition", it.value.toJSON().toString()) }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -82,7 +86,8 @@ class ReaderActivity : AppCompatActivity() {
                     publication = app.documents.open(app.documents.file(book.id))
                 }
                 val epub = requireNotNull(publication)
-                val initial = book.locator?.let { Locator.fromJSON(JSONObject(it)) }
+                val persisted = book.locator?.let { Locator.fromJSON(JSONObject(it)) }
+                val initial = savedInstanceState?.getString("readingPosition")?.let { Locator.fromJSON(JSONObject(it)) } ?: persisted
                 val factory = EpubNavigatorFactory(epub).createFragmentFactory(initial,
                     initialPreferences = appearance.preferences(dark))
                 val reader = lifecycle.withResumed {
@@ -132,8 +137,13 @@ class ReaderActivity : AppCompatActivity() {
                         )
                     }
                 }
+                val locations = reader.currentLocator
+                positions = locations
+                val progress = ReadingProgress(persisted) { position ->
+                    app.catalog.savePosition(id, position.toJSON().toString())
+                }
                 app.catalog.opened(id, System.currentTimeMillis())
-                reader.currentLocator.collect { app.catalog.savePosition(id, it.toJSON().toString()) }
+                lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { progress.track(locations) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

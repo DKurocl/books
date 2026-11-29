@@ -14,8 +14,11 @@ android {
         applicationId = "dev.dkurocl.books"
         minSdk = 35
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 10000
+        versionName = "1.0.0"
+    }
+    buildTypes.getByName("release") {
+        ndk.abiFilters += "arm64-v8a"
     }
     sourceSets.getByName("test").resources.srcDir("schemas")
     testOptions.unitTests {
@@ -39,6 +42,7 @@ ksp { arg("room.schemaLocation", "$projectDir/schemas") }
 dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2")
     testImplementation("androidx.compose.ui:ui-test-junit4:1.8.2")
     debugImplementation("androidx.compose.ui:ui-test-manifest:1.8.2")
     testImplementation("org.robolectric:robolectric:4.15.1")

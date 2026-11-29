@@ -7,7 +7,6 @@ import android.graphics.BitmapFactory
 import android.util.LruCache
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import androidx.room.Room
 import java.io.File
@@ -79,8 +78,8 @@ class Documents(private val app: BooksApp) {
     private val chosenCovers = File(app.filesDir, "chosen-covers")
     private fun chosenFile(id: String, coverId: Long) = File(chosenCovers, "$id-$coverId.webp")
 
-    private val thumbnails = object : LruCache<String, Bitmap>(4 * 1024 * 1024) {
-        override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount
+    private val thumbnails = object : LruCache<BookCoverKey, Bitmap>(4 * 1024 * 1024) {
+        override fun sizeOf(key: BookCoverKey, value: Bitmap) = value.allocationByteCount
     }
     private val importLock = Mutex()
 
@@ -88,7 +87,7 @@ class Documents(private val app: BooksApp) {
 
     suspend fun cleanUnusedFiles() = withContext(Dispatchers.IO) {
         importLock.withLock {
-            val books = app.catalog.observe().first()
+            val books = app.catalog.coverKeys()
             val ids = books.mapTo(HashSet()) { it.id }
             val retained = books.mapNotNull { book -> book.coverId?.let { chosenFile(book.id, it).name } }.toHashSet()
             chosenCovers.listFiles()?.filter { it.name !in retained }?.forEach { it.delete() }
@@ -107,7 +106,8 @@ class Documents(private val app: BooksApp) {
             file(id).delete()
             File(covers, "$id.webp").delete()
             File(covers, "$id.none").delete()
-            thumbnails.remove(id)
+            selected?.let { thumbnails.remove(BookCoverKey(id, it)) }
+            thumbnails.remove(BookCoverKey(id, null))
             Unit
         }
     }
@@ -125,8 +125,11 @@ class Documents(private val app: BooksApp) {
                 if (!stage.renameTo(target)) throw IOException("Cannot store cover")
                 withContext(NonCancellable) {
                     app.catalog.setCover(id, coverId)
-                    thumbnails.put(id, image)
-                    book.coverId?.takeIf { it != coverId }?.let { chosenFile(id, it).delete() }
+                    thumbnails.put(BookCoverKey(id, coverId), image)
+                    book.coverId?.takeIf { it != coverId }?.let {
+                        thumbnails.remove(BookCoverKey(id, it))
+                        chosenFile(id, it).delete()
+                    }
                 }
             } finally {
                 stage.delete()
@@ -140,19 +143,21 @@ class Documents(private val app: BooksApp) {
             val selected = app.catalog.find(id)?.coverId ?: return@withLock
             withContext(NonCancellable) {
                 app.catalog.setCover(id, null)
-                thumbnails.remove(id)
+                thumbnails.remove(BookCoverKey(id, selected))
                 chosenFile(id, selected).delete()
             }
             Unit
         }
     }
 
-    suspend fun cover(id: String): Bitmap? = withContext(Dispatchers.IO) {
+    suspend fun cover(book: Book): Bitmap? = withContext(Dispatchers.IO) {
+        val id = book.id
+        val key = BookCoverKey(id, book.coverId)
         importLock.withLock {
-            thumbnails.get(id)?.let { return@withLock it }
-            app.catalog.find(id)?.coverId?.let { selected ->
+            thumbnails.get(key)?.let { return@withLock it }
+            book.coverId?.let { selected ->
                 BitmapFactory.decodeFile(chosenFile(id, selected).path)?.let { image ->
-                    thumbnails.put(id, image)
+                    thumbnails.put(key, image)
                     return@withLock image
                 }
             }
@@ -181,7 +186,7 @@ class Documents(private val app: BooksApp) {
                 }
                 decoded
             }
-            thumbnails.put(id, bitmap)
+            thumbnails.put(key, bitmap)
             bitmap
         }
     }

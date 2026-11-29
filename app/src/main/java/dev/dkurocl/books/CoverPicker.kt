@@ -23,6 +23,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -69,17 +72,21 @@ internal fun CoverPicker(
             }
         }
     }
-    LaunchedEffect(query, attempt) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(lifecycle, query, attempt) {
         results = null
         searchFailed = false
         saveError = false
-        try {
-            results = search(book, query)
-            selected = selected?.takeIf { id -> results.orEmpty().any { it.id == id } }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            searchFailed = true
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            if (results != null || searchFailed) return@repeatOnLifecycle
+            try {
+                results = search(book, query)
+                selected = selected?.takeIf { id -> results.orEmpty().any { it.id == id } }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                searchFailed = true
+            }
         }
     }
     ModalBottomSheet(onDismissRequest = { if (!saving) close() },
@@ -146,14 +153,18 @@ private fun CoverTile(option: CoverOption, selected: Boolean, enabled: Boolean,
     var image by remember(option.id) { mutableStateOf<Bitmap?>(null) }
     var failed by remember { mutableStateOf(false) }
     var attempt by remember { mutableIntStateOf(0) }
-    LaunchedEffect(option.id, attempt) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(lifecycle, option.id, attempt) {
         failed = false
-        try {
-            image = load(option.id)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            failed = true
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            if (image != null || failed) return@repeatOnLifecycle
+            try {
+                image = load(option.id)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                failed = true
+            }
         }
     }
     val colors = MaterialTheme.colorScheme

@@ -1,0 +1,67 @@
+name: Books release
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['app/build.gradle.kts', '.github/workflows/release.yml']
+
+permissions:
+  contents: read
+concurrency:
+  group: books-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Test and assemble release
+        run: ./gradlew :app:testDebugUnitTest :app:assembleRelease
+      - name: Read release metadata
+        id: metadata
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          meta=app/build/outputs/apk/release/output-metadata.json
+          tag="v$(jq -er '.elements[0].versionName' "$meta")"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          exists=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[].tag_name' | awk -v tag="$tag" '$0==tag {found=1} END {print found ? "true" : "false"}')
+          echo "exists=$exists" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        if: steps.metadata.outputs.exists == 'false'
+        with:
+          name: books-release-unsigned
+          path: app/build/outputs/apk/release/*-unsigned.apk
+          if-no-files-found: error
+      - name: Sign and verify
+        if: steps.metadata.outputs.exists == 'false'
+        env:
+          KEYSTORE_B64: ${{ secrets.OWNER_KEYSTORE_B64 }}
+          STORE_PASSWORD: ${{ secrets.OWNER_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.OWNER_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.OWNER_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          : "${KEYSTORE_B64:?Set the Books signing key in repository secrets}"
+          umask 077
+          store="$RUNNER_TEMP/books.keystore"
+          trap 'rm -f "$store"' EXIT
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$store"
+          signer="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          "$signer" sign --ks "$store" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out Books.apk app/build/outputs/apk/release/*-unsigned.apk
+          "$signer" verify --verbose --print-certs Books.apk
+      - name: Publish for Obtainium
+        if: steps.metadata.outputs.exists == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.metadata.outputs.tag }}
+        run: gh release create "$TAG" Books.apk --target "$GITHUB_SHA" --title "Books ${TAG#v}" --generate-notes --latest

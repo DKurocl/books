@@ -24,10 +24,15 @@ data class Book(
 )
 data class Bookmark(val bookId: String, val locator: String, val label: String, val savedAt: Long)
 
+data class BookCoverKey(val id: String, val coverId: Long?)
+
 @Dao
 interface Catalog {
     @Query("SELECT * FROM books ORDER BY openedAt DESC, importedAt DESC, id")
     fun observe(): Flow<List<Book>>
+
+    @Query("SELECT id, coverId FROM books")
+    suspend fun coverKeys(): List<BookCoverKey>
 
     @Query("SELECT * FROM books WHERE id = :id")
     suspend fun find(id: String): Book?

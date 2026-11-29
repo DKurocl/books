@@ -47,31 +47,9 @@ internal object OnlineCovers {
         return JSONObject(fetch(url, 1024 * 1024).toString(Charsets.UTF_8))
     }
 
-    suspend fun search(book: Book, query: String): List<CoverOption> = withContext(Dispatchers.IO) {
-        val url = "https://openlibrary.org/search.json".toHttpUrl().newBuilder()
-            .addQueryParameter("fields", "key,title,author_name,cover_i")
-            .addQueryParameter("limit", "6")
-        val automatic = query == book.coverQuery
-        if (automatic) {
-            url.addQueryParameter("title", book.title)
-            if (book.author.isNotBlank()) url.addQueryParameter("author", book.author)
-        } else url.addQueryParameter("q", query)
-        var works = catalog(url.build()).getJSONArray("docs")
-        if (works.length() == 0 && automatic && book.author.isNotBlank()) {
-            works = catalog(url.removeAllQueryParameters("author").build()).getJSONArray("docs")
-        }
-        val best = works.optJSONObject(0) ?: return@withContext emptyList()
-        val path = best.optString("key").substringAfterLast('/')
-        val editions = if (path.matches(Regex("OL[0-9]+W"))) {
-            try {
-                catalog("https://openlibrary.org/works/$path/editions.json?limit=40".toHttpUrl()).getJSONArray("entries")
-            } catch (e: IOException) {
-                if ((0 until works.length()).none { works.getJSONObject(it).optLong("cover_i") > 0 }) throw e
-                JSONArray()
-            }
-        } else JSONArray()
-        options(works, editions)
-    }
+    private val searches = CoverCatalog(::catalog)
+
+    suspend fun search(book: Book, query: String) = withContext(Dispatchers.IO) { searches.search(book, query) }
 
     internal fun options(works: JSONArray, editions: JSONArray): List<CoverOption> {
         val found = linkedMapOf<Long, CoverOption>()
@@ -140,5 +118,42 @@ internal object OnlineCovers {
                 }
             }
         })
+    }
+}
+
+internal class CoverCatalog(private val catalog: suspend (HttpUrl) -> JSONObject) {
+    private data class Entry(val at: Long, val options: List<CoverOption>)
+    private val recent = LruCache<HttpUrl, Entry>(24)
+
+    suspend fun search(book: Book, query: String): List<CoverOption> {
+        val url = "https://openlibrary.org/search.json".toHttpUrl().newBuilder()
+            .addQueryParameter("fields", "key,title,author_name,cover_i")
+            .addQueryParameter("limit", "6")
+        val automatic = query == book.coverQuery
+        if (automatic) {
+            url.addQueryParameter("title", book.title)
+            if (book.author.isNotBlank()) url.addQueryParameter("author", book.author)
+        } else url.addQueryParameter("q", query)
+        val key = url.build()
+        recent.get(key)?.let { cached ->
+            if (SystemClock.elapsedRealtime() - cached.at < TimeUnit.MINUTES.toMillis(15)) return cached.options
+        }
+        var works = catalog(key).getJSONArray("docs")
+        if (works.length() == 0 && automatic && book.author.isNotBlank()) {
+            works = catalog(url.removeAllQueryParameters("author").build()).getJSONArray("docs")
+        }
+        val best = works.optJSONObject(0) ?: return emptyList()
+        val path = best.optString("key").substringAfterLast('/')
+        val editions = if (path.matches(Regex("OL[0-9]+W"))) {
+            try {
+                catalog("https://openlibrary.org/works/$path/editions.json?limit=40".toHttpUrl()).getJSONArray("entries")
+            } catch (e: IOException) {
+                if ((0 until works.length()).none { works.getJSONObject(it).optLong("cover_i") > 0 }) throw e
+                return OnlineCovers.options(works, JSONArray())
+            }
+        } else JSONArray()
+        val options = OnlineCovers.options(works, editions)
+        if (options.isNotEmpty()) recent.put(key, Entry(SystemClock.elapsedRealtime(), options))
+        return options
     }
 }

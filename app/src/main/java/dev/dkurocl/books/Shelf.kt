@@ -42,7 +42,7 @@ internal fun Shelf(
     importing: Boolean,
     add: () -> Unit,
     read: (Book) -> Unit,
-    cover: suspend (String) -> Bitmap?,
+    cover: suspend (Book) -> Bitmap?,
     remove: (Book) -> Unit,
     findCover: (Book) -> Unit
 ) {
@@ -111,13 +111,14 @@ internal fun Shelf(
                 return@Column
             }
             val current = if (searching) null else books.firstOrNull()?.takeIf { it.openedAt > 0 }
-            val rows = remember(books, query, current?.id) {
+            val byImport = remember(books) { books.sortedWith(compareByDescending<Book> { it.importedAt }.thenBy { it.id }) }
+            val rows = remember(byImport, query, current?.id) {
                 val terms = query.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
-                books.filter { book ->
+                byImport.filter { book ->
                     book.id != current?.id && terms.all { term ->
                         book.title.contains(term, ignoreCase = true) || book.author.contains(term, ignoreCase = true)
                     }
-                }.sortedWith(compareByDescending<Book> { it.importedAt }.thenBy { it.id })
+                }
             }
             if (searching && rows.isEmpty()) {
                 Text("No matching books", Modifier.padding(16.dp), style = MaterialTheme.typography.titleMedium)
@@ -152,7 +153,7 @@ internal fun Shelf(
             }
         }
     }
-    val selection = books?.firstOrNull { it.id == removalId }
+    val selection = removalId?.let { id -> books?.firstOrNull { it.id == id } }
     if (selection != null) {
         AlertDialog(
             onDismissRequest = { removalId = null },
@@ -167,7 +168,7 @@ internal fun Shelf(
 }
 
 @Composable
-private fun ContinueBook(book: Book, load: suspend (String) -> Bitmap?, read: () -> Unit, findCover: () -> Unit, remove: () -> Unit) {
+private fun ContinueBook(book: Book, load: suspend (Book) -> Bitmap?, read: () -> Unit, findCover: () -> Unit, remove: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val locator = remember(book.locator) { book.locator?.let { runCatching { JSONObject(it) }.getOrNull() } }
     val fraction = locator?.optJSONObject("locations")?.optDouble("totalProgression")
@@ -240,7 +241,7 @@ private fun coverTone(image: Bitmap?, dark: Boolean): Color? {
 }
 
 @Composable
-private fun ShelfBook(book: Book, compact: Boolean, first: Boolean, last: Boolean, cover: suspend (String) -> Bitmap?, read: () -> Unit, findCover: () -> Unit, remove: () -> Unit) {
+private fun ShelfBook(book: Book, compact: Boolean, first: Boolean, last: Boolean, cover: suspend (Book) -> Bitmap?, read: () -> Unit, findCover: () -> Unit, remove: () -> Unit) {
     val top = if (first) 24.dp else 5.dp
     val bottom = if (last) 24.dp else 5.dp
     Surface(onClick = read, shape = if (compact) RoundedCornerShape(top, top, bottom, bottom) else RoundedCornerShape(12.dp),
@@ -287,10 +288,10 @@ private fun BookMenu(book: Book, findCover: () -> Unit, remove: () -> Unit) {
 }
 
 @Composable
-private fun rememberCover(book: Book, load: suspend (String) -> Bitmap?) =
+private fun rememberCover(book: Book, load: suspend (Book) -> Bitmap?) =
     produceState<Bitmap?>(null, book.id, book.coverId) {
         value = try {
-            load(book.id)
+            load(book)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -299,7 +300,7 @@ private fun rememberCover(book: Book, load: suspend (String) -> Bitmap?) =
     }
 
 @Composable
-private fun BookCover(book: Book, modifier: Modifier, load: suspend (String) -> Bitmap?) {
+private fun BookCover(book: Book, modifier: Modifier, load: suspend (Book) -> Bitmap?) {
     val image by rememberCover(book, load)
     CoverArt(book, image, modifier)
 }
