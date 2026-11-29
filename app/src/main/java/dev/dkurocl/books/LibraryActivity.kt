@@ -10,6 +10,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
@@ -45,12 +46,14 @@ class LibraryActivity : ComponentActivity() {
         setContent {
             val catalog = remember { app.catalog.observe() }
             val books by catalog.collectAsStateWithLifecycle(initialValue = null)
+            var editingCover by rememberSaveable { mutableStateOf<String?>(null) }
             BooksTheme {
                 Shelf(
                     books = books,
                     importing = importing,
                     add = { picker.launch(arrayOf("application/epub+zip")) },
                     read = ::read,
+                    findCover = { editingCover = it.id },
                     cover = app.documents::cover,
                     remove = { book ->
                         lifecycleScope.launch {
@@ -64,6 +67,14 @@ class LibraryActivity : ComponentActivity() {
                         }
                     }
                 )
+                val book = books?.find { it.id == editingCover }
+                if (book != null) key(book.id) {
+                    CoverPicker(book, OnlineCovers::search, { OnlineCovers.image(it, full = false) },
+                        apply = { id ->
+                            if (id == null) app.documents.restoreCover(book.id)
+                            else app.documents.chooseCover(book.id, id, OnlineCovers.image(id, full = true))
+                        }, close = { editingCover = null })
+                }
             }
         }
     }

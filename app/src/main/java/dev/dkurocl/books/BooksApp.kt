@@ -7,12 +7,14 @@ import android.graphics.BitmapFactory
 import android.util.LruCache
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import androidx.room.Room
 import java.io.File
 import java.io.IOException
 import java.security.DigestInputStream
 import java.security.MessageDigest
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -74,6 +76,9 @@ class Documents(private val app: BooksApp) {
         DefaultPublicationParser(app, http, assets, pdfFactory = null)
     )
     private val covers = File(app.cacheDir, "book-covers")
+    private val chosenCovers = File(app.filesDir, "chosen-covers")
+    private fun chosenFile(id: String, coverId: Long) = File(chosenCovers, "$id-$coverId.webp")
+
     private val thumbnails = object : LruCache<String, Bitmap>(4 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount
     }
@@ -83,7 +88,10 @@ class Documents(private val app: BooksApp) {
 
     suspend fun cleanUnusedFiles() = withContext(Dispatchers.IO) {
         importLock.withLock {
-            val ids = app.catalog.ids().toHashSet()
+            val books = app.catalog.observe().first()
+            val ids = books.mapTo(HashSet()) { it.id }
+            val retained = books.mapNotNull { book -> book.coverId?.let { chosenFile(book.id, it).name } }.toHashSet()
+            chosenCovers.listFiles()?.filter { it.name !in retained }?.forEach { it.delete() }
             directory.listFiles()?.filter { it.extension == "epub" && it.nameWithoutExtension !in ids }
                 ?.forEach { it.delete() }
             covers.listFiles()?.filter { it.nameWithoutExtension !in ids }?.forEach { it.delete() }
@@ -92,7 +100,9 @@ class Documents(private val app: BooksApp) {
 
     suspend fun remove(id: String) = withContext(Dispatchers.IO) {
         importLock.withLock {
+            val selected = app.catalog.find(id)?.coverId
             app.catalog.remove(id)
+            selected?.let { chosenFile(id, it).delete() }
             // A process death after the database commit is finished by cleanUnusedFiles().
             file(id).delete()
             File(covers, "$id.webp").delete()
@@ -102,9 +112,50 @@ class Documents(private val app: BooksApp) {
         }
     }
 
+    internal suspend fun chooseCover(id: String, coverId: Long, image: Bitmap) = withContext(Dispatchers.IO) {
+        importLock.withLock {
+            val book = app.catalog.find(id) ?: throw IOException("Book removed")
+            chosenCovers.mkdirs()
+            val target = chosenFile(id, coverId)
+            val stage = File.createTempFile("cover-", ".tmp", chosenCovers)
+            try {
+                stage.outputStream().use {
+                    if (!image.compress(Bitmap.CompressFormat.WEBP_LOSSY, 92, it)) throw IOException("Cannot encode cover")
+                }
+                if (!stage.renameTo(target)) throw IOException("Cannot store cover")
+                withContext(NonCancellable) {
+                    app.catalog.setCover(id, coverId)
+                    thumbnails.put(id, image)
+                    book.coverId?.takeIf { it != coverId }?.let { chosenFile(id, it).delete() }
+                }
+            } finally {
+                stage.delete()
+            }
+            Unit
+        }
+    }
+
+    internal suspend fun restoreCover(id: String) = withContext(Dispatchers.IO) {
+        importLock.withLock {
+            val selected = app.catalog.find(id)?.coverId ?: return@withLock
+            withContext(NonCancellable) {
+                app.catalog.setCover(id, null)
+                thumbnails.remove(id)
+                chosenFile(id, selected).delete()
+            }
+            Unit
+        }
+    }
+
     suspend fun cover(id: String): Bitmap? = withContext(Dispatchers.IO) {
         importLock.withLock {
             thumbnails.get(id)?.let { return@withLock it }
+            app.catalog.find(id)?.coverId?.let { selected ->
+                BitmapFactory.decodeFile(chosenFile(id, selected).path)?.let { image ->
+                    thumbnails.put(id, image)
+                    return@withLock image
+                }
+            }
             val cached = File(covers, "$id.webp")
             val missing = File(covers, "$id.none")
             if (missing.exists() || !file(id).isFile) return@withLock null

@@ -46,6 +46,30 @@ class DocumentsTest {
     }
 
     @Test
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    fun chosenCoverSurvivesCacheLossAndRestoresEmbeddedArtwork() = runBlocking {
+        val app = RuntimeEnvironment.getApplication() as BooksApp
+        val source = File(app.cacheDir, "selected.epub")
+        val original = requireNotNull(javaClass.getResourceAsStream("/illustrated.epub")).use { it.readBytes() }
+        source.writeBytes(original)
+        val book = app.documents.import(Uri.fromFile(source))
+        val embedded = requireNotNull(app.documents.cover(book.id))
+        val chosen = android.graphics.Bitmap.createBitmap(37, 61, android.graphics.Bitmap.Config.ARGB_8888)
+        app.documents.chooseCover(book.id, 42, chosen)
+        assertEquals(42L, app.catalog.find(book.id)?.coverId)
+        File(app.cacheDir, "book-covers").deleteRecursively()
+        val documents = Documents(app)
+        assertEquals(37, documents.cover(book.id)?.width)
+        documents.restoreCover(book.id)
+        assertNull(app.catalog.find(book.id)?.coverId)
+        assertEquals(embedded.width, documents.cover(book.id)?.width)
+        documents.chooseCover(book.id, 49, chosen)
+        documents.remove(book.id)
+        assertTrue(File(app.filesDir, "chosen-covers").list().orEmpty().isEmpty())
+        assertArrayEquals(original, source.readBytes())
+    }
+
+    @Test
     fun importsOnceAndReadsPrivateCopyAfterOriginalIsRemoved() = runBlocking {
         val app = RuntimeEnvironment.getApplication() as BooksApp
         val source = File(app.cacheDir, "first.epub")

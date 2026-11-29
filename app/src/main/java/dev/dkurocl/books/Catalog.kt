@@ -10,7 +10,8 @@ data class Book(
     val author: String,
     val importedAt: Long,
     val openedAt: Long = 0,
-    val locator: String? = null
+    val locator: String? = null,
+    val coverId: Long? = null
 )
 
 @Entity(
@@ -40,8 +41,8 @@ interface Catalog {
     @Delete
     suspend fun removeBookmark(bookmark: Bookmark)
 
-    @Query("SELECT id FROM books")
-    suspend fun ids(): List<String>
+    @Query("UPDATE books SET coverId = :coverId WHERE id = :id")
+    suspend fun setCover(id: String, coverId: Long?)
 
     @Query("DELETE FROM books WHERE id = :id")
     suspend fun remove(id: String)
@@ -57,8 +58,8 @@ interface Catalog {
 }
 
 @Database(
-    entities = [Book::class, Bookmark::class], version = 2,
-    autoMigrations = [AutoMigration(from = 1, to = 2)]
+    entities = [Book::class, Bookmark::class], version = 3,
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3)]
 )
 abstract class BooksDatabase : RoomDatabase() {
     abstract fun catalog(): Catalog

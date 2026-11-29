@@ -43,7 +43,8 @@ internal fun Shelf(
     add: () -> Unit,
     read: (Book) -> Unit,
     cover: suspend (String) -> Bitmap?,
-    remove: (Book) -> Unit
+    remove: (Book) -> Unit,
+    findCover: (Book) -> Unit
 ) {
     var searching by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
@@ -131,7 +132,7 @@ internal fun Shelf(
                 contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp)
             ) {
                 if (current != null) item(key = "current", span = { GridItemSpan(maxLineSpan) }) {
-                    key(current.id) { ContinueBook(current, cover, { read(current) }, { removalId = current.id }) }
+                    key(current.id) { ContinueBook(current, cover, { read(current) }, { findCover(current) }, { removalId = current.id }) }
                 }
                 if (!searching && rows.isNotEmpty()) item(key = "shelf-title", span = { GridItemSpan(maxLineSpan) }) {
                     Row(Modifier.fillMaxWidth().padding(start = 8.dp, top = if (current == null) 0.dp else 12.dp),
@@ -146,7 +147,7 @@ internal fun Shelf(
                 }
                 itemsIndexed(rows, key = { _, book -> book.id }) { index, book ->
                     ShelfBook(book, compact, index == 0, index == rows.lastIndex, cover,
-                        { read(book) }, { removalId = book.id })
+                        { read(book) }, { findCover(book) }, { removalId = book.id })
                 }
             }
         }
@@ -166,7 +167,7 @@ internal fun Shelf(
 }
 
 @Composable
-private fun ContinueBook(book: Book, load: suspend (String) -> Bitmap?, read: () -> Unit, remove: () -> Unit) {
+private fun ContinueBook(book: Book, load: suspend (String) -> Bitmap?, read: () -> Unit, findCover: () -> Unit, remove: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val locator = remember(book.locator) { book.locator?.let { runCatching { JSONObject(it) }.getOrNull() } }
     val fraction = locator?.optJSONObject("locations")?.optDouble("totalProgression")
@@ -207,7 +208,7 @@ private fun ContinueBook(book: Book, load: suspend (String) -> Bitmap?, read: ()
                     Spacer(Modifier.width(8.dp))
                     Text("Continue reading")
                 }
-                BookMenu(book, remove)
+                BookMenu(book, findCover, remove)
             }
         }
     }
@@ -239,7 +240,7 @@ private fun coverTone(image: Bitmap?, dark: Boolean): Color? {
 }
 
 @Composable
-private fun ShelfBook(book: Book, compact: Boolean, first: Boolean, last: Boolean, cover: suspend (String) -> Bitmap?, read: () -> Unit, remove: () -> Unit) {
+private fun ShelfBook(book: Book, compact: Boolean, first: Boolean, last: Boolean, cover: suspend (String) -> Bitmap?, read: () -> Unit, findCover: () -> Unit, remove: () -> Unit) {
     val top = if (first) 24.dp else 5.dp
     val bottom = if (last) 24.dp else 5.dp
     Surface(onClick = read, shape = if (compact) RoundedCornerShape(top, top, bottom, bottom) else RoundedCornerShape(12.dp),
@@ -250,14 +251,14 @@ private fun ShelfBook(book: Book, compact: Boolean, first: Boolean, last: Boolea
                     Text(book.author, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }),
                 leadingContent = { BookCover(book, Modifier.width(44.dp).height(60.dp), cover) },
-                trailingContent = { BookMenu(book, remove) },
+                trailingContent = { BookMenu(book, findCover, remove) },
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent))
         } else {
             Column {
                 BookCover(book, Modifier.fillMaxWidth().aspectRatio(.75f), cover)
                 Row(Modifier.padding(top = 6.dp, start = 3.dp), verticalAlignment = Alignment.Top) {
                     BookCaption(book, Modifier.weight(1f).padding(top = 4.dp))
-                    BookMenu(book, remove)
+                    BookMenu(book, findCover, remove)
                 }
             }
         }
@@ -274,11 +275,12 @@ private fun BookCaption(book: Book, modifier: Modifier) {
 }
 
 @Composable
-private fun BookMenu(book: Book, remove: () -> Unit) {
+private fun BookMenu(book: Book, findCover: () -> Unit, remove: () -> Unit) {
     var expanded by remember(book.id) { mutableStateOf(false) }
     Box {
         IconButton(onClick = { expanded = true }) { ShelfIcon(R.drawable.shelf_more, "Options for ${book.title}") }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            DropdownMenuItem(text = { Text("Find cover") }, onClick = { expanded = false; findCover() })
             DropdownMenuItem(text = { Text("Remove from library") }, onClick = { expanded = false; remove() })
         }
     }
@@ -286,7 +288,7 @@ private fun BookMenu(book: Book, remove: () -> Unit) {
 
 @Composable
 private fun rememberCover(book: Book, load: suspend (String) -> Bitmap?) =
-    produceState<Bitmap?>(null, book.id) {
+    produceState<Bitmap?>(null, book.id, book.coverId) {
         value = try {
             load(book.id)
         } catch (e: CancellationException) {

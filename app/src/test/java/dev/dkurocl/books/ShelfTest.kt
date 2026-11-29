@@ -25,14 +25,18 @@ class ShelfTest {
         val current = Book("one", "Лісова пісня", "Леся Українка", 100, openedAt = 120)
         val others = (1..99).map { Book("id$it", "Book $it", "Author", it.toLong()) }
         var opened: Book? = null
+        var coverFor: Book? = null
         ui.setContent {
             var books by remember { mutableStateOf(listOf(current) + others) }
             BooksTheme {
                 Shelf(books, false, {}, { opened = it }, { null }, { removed ->
                     books = books.filterNot { it.id == removed.id }
-                })
+                }, { coverFor = it })
             }
         }
+        ui.onNodeWithContentDescription("Options for Лісова пісня").performClick()
+        ui.onNodeWithText("Find cover").performClick()
+        assertEquals(current, coverFor)
         ui.onNodeWithContentDescription("Grid view").performClick()
         ui.onNodeWithContentDescription("List view").assertIsDisplayed().performClick()
         ui.onNodeWithText("Continue reading").performClick()

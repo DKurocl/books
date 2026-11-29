@@ -44,6 +44,7 @@ dependencies {
     testImplementation("org.robolectric:robolectric:4.15.1")
     // The API 35 runtime used by our Robolectric 4.15 tests.
     robolectricSdk("org.robolectric:android-all-instrumented:15-robolectric-12650502-i7@jar")
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("androidx.activity:activity-compose:1.10.1")
     implementation("androidx.datastore:datastore-preferences:1.1.7")
     implementation("androidx.compose.material3:material3:1.5.0-alpha01")
