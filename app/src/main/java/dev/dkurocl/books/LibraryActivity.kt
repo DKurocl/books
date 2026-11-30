@@ -20,18 +20,20 @@ import kotlinx.coroutines.launch
 class LibraryActivity : ComponentActivity() {
     private val app get() = application as BooksApp
     private var importing by mutableStateOf(false)
-    private val picker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) lifecycleScope.launch {
+    private val picker = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty() && !importing) {
             importing = true
-            try {
-                val book = app.documents.import(uri)
-                read(book)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Toast.makeText(this@LibraryActivity, "Choose a DRM-free EPUB or a CBZ with JPG, PNG or WebP pages.", Toast.LENGTH_LONG).show()
-            } finally {
-                importing = false
+            lifecycleScope.launch {
+                try {
+                    val result = importBooks(uris, app.documents::import)
+                    if (uris.size == 1 && result.books.size == 1) {
+                        read(result.books.single())
+                    } else {
+                        Toast.makeText(this@LibraryActivity, result.message(), Toast.LENGTH_LONG).show()
+                    }
+                } finally {
+                    importing = false
+                }
             }
         }
     }
