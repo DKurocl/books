@@ -6,7 +6,7 @@ import kotlinx.coroutines.ensureActive
 
 internal data class ImportBatch(val books: List<Book>, val failed: Int) {
     fun message(): String {
-        if (books.isEmpty()) return "Choose a DRM-free EPUB or a CBZ with JPG, PNG or WebP pages."
+        if (books.isEmpty()) return "Choose a DRM-free EPUB, an FB2 or a CBZ with JPG, PNG or WebP pages."
         val ready = if (books.size == 1) "1 book ready to read" else "${books.size} books ready to read"
         if (failed == 0) return "$ready."
         val skipped = if (failed == 1) "1 file couldn't be imported" else "$failed files couldn't be imported"

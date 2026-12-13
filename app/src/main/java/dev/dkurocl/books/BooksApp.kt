@@ -255,7 +255,18 @@ class Documents(private val app: BooksApp) {
                 if (existing != null && file(id, existing.manga).isFile) return@withLock existing
 
                 val name = displayName(uri)
-                val extension = name.substringAfterLast('.', "").lowercase()
+                // A FictionBook becomes an EPUB here; the id stays the original file's, so importing it again finds it.
+                val fb2 = Fb2.detect(stage)
+                if (fb2) {
+                    val converted = File(directory, "incoming-fb2.epub")
+                    try {
+                        Fb2.toEpub(stage, converted)
+                        converted.copyTo(stage, overwrite = true)
+                    } finally {
+                        converted.delete()
+                    }
+                }
+                val extension = if (fb2) "epub" else name.substringAfterLast('.', "").lowercase()
                 val mime = if (extension in setOf("epub", "cbz", "zip")) null else app.contentResolver.getType(uri)
                 val archive = extension in setOf("cbz", "zip") || mime in setOf("application/vnd.comicbook+zip",
                     "application/x-cbz", "application/zip", "application/x-zip-compressed")

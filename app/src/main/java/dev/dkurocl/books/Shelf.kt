@@ -103,7 +103,7 @@ internal fun Shelf(
                     Icon(painterResource(R.drawable.book_mark), null, Modifier.size(96.dp),
                         tint = MaterialTheme.colorScheme.primary)
                     Text("Add your first book", style = MaterialTheme.typography.headlineSmall)
-                    Text("EPUB or CBZ", style = MaterialTheme.typography.bodyMedium)
+                    Text("EPUB, FB2 or CBZ", style = MaterialTheme.typography.bodyMedium)
                     Spacer(Modifier.height(16.dp))
                     Button(onClick = add, enabled = !importing) {
                         Text(if (importing) "Importing…" else "Add book")
